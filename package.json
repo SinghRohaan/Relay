@@ -1,0 +1,24 @@
+{
+  "name": "relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "dev": "vite --config web/vite.config.ts",
+    "build": "tsc --noEmit -p . && vite build --config web/vite.config.ts",
+    "check": "tsc --noEmit -p . && node --no-warnings --test \"tests/*.test.ts\"",
+    "key": "powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/key.ps1",
+    "check-voice": "node --no-warnings server/check-voice.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/anek-tamil": "^5.3.1",
+    "@fontsource-variable/funnel-display": "^5.3.1",
+    "@fontsource-variable/funnel-sans": "^5.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
