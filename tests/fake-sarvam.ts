@@ -4,7 +4,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
-export type Label = { intent: string; time: string; language: string; acknowledgement: string; english: string }
+export type Label = { intent: string; time: string; language: string; acknowledgement: string; english: string; dodging: number; danger: number; none: number }
 type Line = { text: string; lang: string; sure?: number; label?: Partial<Label> | string }
 type Fault = { path: string; status?: number; code?: string; wait?: number; raw?: string; retryAfter?: string }
 export type Seen = { path: string; key: string; fields: Record<string, unknown>; seconds?: number }
@@ -21,7 +21,7 @@ export function tone(seconds: number, rate = 16000, hz = 180): Buffer {
 }
 
 export async function fakeSarvam(port = 0) {
-  let seconds = 0; const says: Line[] = [], labels = new Map<string, Line['label']>(), faults: Fault[] = [], seen: Seen[] = []
+  let seconds = 0; const says: Line[] = [], labels = new Map<string, Line['label']>(), words = new Map<string, string>(), faults: Fault[] = [], seen: Seen[] = []
   const no = (res: ServerResponse, status: number, code: string, message: string) => send(res, status, { error: { request_id: 'fake', message, code } })
   const send = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)) }
   const only = (o: Record<string, unknown>, keys: string) => Object.keys(o).find(k => !keys.split(' ').includes(k))
@@ -30,6 +30,7 @@ export async function fakeSarvam(port = 0) {
     const parts: Buffer[] = []; for await (const p of req) parts.push(p as Buffer)
     const raw = Buffer.concat(parts), path = (req.url ?? '').split('?')[0], type = req.headers['content-type'] ?? '', json = () => { try { return JSON.parse(raw.toString()) as Record<string, unknown> } catch { return null } }
     if (path === '/_say') { api.say(...(json() as unknown as Line[])); return send(res, 200, {}) }
+    if (path === '/_means') { const m = json() as unknown as { said: string; there: string }; words.set(m.said, m.there); return send(res, 200, {}) }
     if (path === '/_length') { seconds = Number(json()?.seconds); return send(res, 200, {}) } // how long every spoken line lasts from now on, 0 for the usual
     if (path === '/_fault') { faults.push(json() as unknown as Fault); return send(res, 200, {}) }
     if (path === '/_seen') return send(res, 200, seen)
@@ -85,8 +86,25 @@ export async function fakeSarvam(port = 0) {
       const sc = rf?.json_schema?.schema; if (rf?.type !== 'json_schema' || !/^[\w-]+$/.test(rf.json_schema?.name ?? '') || !sc?.properties) return no(res, 400, 'invalid_request_error', 'response_format')
       seen.push({ path, key, fields: b })
       const said = String((JSON.parse(ms.at(-1)!.content) as { reply?: string }).reply), l = labels.get(said)
-      const content = typeof l === 'string' ? l : JSON.stringify({ intent: 'unclear', time: '', language: 'en-IN', acknowledgement: '', english: '', ...l })
+      const content = typeof l === 'string' ? l : JSON.stringify({ intent: 'unclear', time: '', language: 'en-IN', acknowledgement: '', english: '', ...(({ dodging: _, danger: __, none: ___, ...rest }) => rest)((l ?? {}) as Partial<Label>) })
       return send(res, 200, { id: 'fake', object: 'chat.completion', created: 1, model: b.model, choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content, refusal: null, reasoning_content: null } }], usage: { prompt_tokens: Math.ceil(raw.length / 4), completion_tokens: 40, total_tokens: Math.ceil(raw.length / 4) + 40 } })
+    }
+    if (path === '/v2/systemone') {
+      const extra = only(b, 'model state questions'), qs = b.questions as Record<string, { type?: string; instructions?: string; criteria?: unknown }> | undefined
+      if (extra) return no(res, 422, 'unprocessable_entity_error', `Unknown field ${extra}`)
+      if (b.model !== 'sarvam-prism') return no(res, 404, 'not_found_error', 'model')
+      if (typeof b.state !== 'string' || !b.state || !qs || !Object.keys(qs).length || !Object.values(qs).every(q => q.type === 'noul' && typeof q.instructions === 'string' && q.instructions)) return no(res, 400, 'invalid_request_error', 'questions')
+      seen.push({ path, key, fields: b })
+      const l = labels.get(String((JSON.parse(b.state) as { reply?: string }).reply)), p: Record<string, unknown> = { dodging: 0.04, danger: 0.02, none: 0.03, ...(typeof l === 'object' ? l : {}) }
+      return send(res, 200, { model: b.model, answers: Object.fromEntries(Object.keys(qs).map(k => [k, { type: 'noul', noul: p[k] ?? 0.5 }])), usage: { input_tokens: Math.ceil(raw.length / 4), output_tokens: 0 } })
+    }
+    if (path === '/translate') {
+      const extra = only(b, 'input source_language_code target_language_code speaker_gender mode model output_script numerals_format')
+      if (extra) return no(res, 422, 'unprocessable_entity_error', `Unknown field ${extra}`)
+      if (b.model !== 'mayura:v1' || !['formal', 'modern-colloquial', 'classic-colloquial', 'code-mixed'].includes(String(b.mode))) return no(res, 400, 'invalid_request_error', 'model')
+      if (typeof b.input !== 'string' || !b.input || b.input.length > 1000) return no(res, 400, 'invalid_request_error', 'input')
+      if (![...LANGS, 'auto'].includes(String(b.source_language_code)) || !LANGS.includes(String(b.target_language_code)) || b.source_language_code === b.target_language_code) return no(res, 400, 'invalid_request_error', 'language')
+      seen.push({ path, key, fields: b }); return send(res, 200, { request_id: 'fake', translated_text: words.get(b.input) ?? `(${b.target_language_code}) ${b.input}`, source_language_code: b.source_language_code === 'auto' ? 'hi-IN' : b.source_language_code })
     }
     return no(res, 404, 'not_found_error', 'Not found')
   }
@@ -97,6 +115,8 @@ export async function fakeSarvam(port = 0) {
     /** What the next recordings will turn out to say, and how the model labels each. */
     say: (...l: Line[]) => { for (const x of l) { says.push(x); if (x.label !== undefined) labels.set(x.text, x.label) } },
     label: (text: string, l: Line['label']) => { labels.set(text, l) },
+    /** What a sentence becomes when it is translated. */
+    means: (text: string, there: string) => { words.set(text, there) },
     close: () => { server.closeAllConnections(); return new Promise(ok => server.close(ok)) },
   }
   return api

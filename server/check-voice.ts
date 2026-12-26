@@ -1,7 +1,7 @@
 // Does the voice work with your key? Run once after putting SARVAM_API_KEY in .env:
 //   node --no-warnings server/check-voice.ts
-// Speaks one short line, listens to it, and asks the model what it meant. Costs a few paise.
-import { hear, MODELS, PRICE, SarvamError, speak, understand } from './sarvam.ts'
+// Speaks one short line, listens to it, asks what it meant and how sure that is, and translates a message. Costs a few paise.
+import { hear, MODELS, PRICE, SarvamError, speak, translate, understand, weigh } from './sarvam.ts'
 import { clock, hhmm, mins, parseTime } from './times.ts'
 try { process.loadEnvFile('.env') } catch { /* no .env is fine if the key is set another way */ }
 
@@ -25,7 +25,12 @@ async function check() {
   const meant = await timed(`Understanding (${MODELS.think})`, () => understand(heard.x.text, { question: 'A friend is training at 7:00 this evening. Are you coming?', time: '19:00', now: '17:00' })); cost += 800 / 1e6 * PRICE.read + 60 / 1e6 * PRICE.write
   const t = parseTime(heard.x.text, mins('19:00'), mins('17:00')), time = t ? hhmm(t.at) : meant.x.time
   console.log(`3. Understanding works. ${meant.took}. It took that as: ${meant.x.intent}${meant.x.time ? ', ' + clock(meant.x.time) : ''}.`)
-  if (time !== '19:30') { console.log('\nAll three services answered, but the time came out wrong, so listen carefully when you try a real call.'); return 1 }
+  if (time !== '19:30') { console.log('\nAll of that answered, but the time came out wrong, so listen carefully when you try a real call.'); return 1 }
+  const polite = 'haan haan, dekhte hain', real = 'haan, aa raha hoon', Q = 'A friend is training at 7:00. Are you coming?'
+  const sure = await timed(`Being sure (${MODELS.sure})`, () => Promise.all([weigh(polite, Q), weigh(real, Q)])); cost += 400 / 1e6 * PRICE.sure
+  console.log(`4. Being sure works. ${sure.took}. "${polite}" is ${Math.round(sure.x[0].dodging * 100)}% likely to be a dodge, "${real}" ${Math.round(sure.x[1].dodging * 100)}%.`)
+  const note = 'ऑफिस में फँसा हूँ, साढ़े सात तक पहुँच जाऊँगा', there = await timed(`Translating (${MODELS.translate})`, () => translate(note, 'hi-IN', 'en-IN')); cost += note.length / 1000 * PRICE.translate
+  console.log(`5. Translating works. ${there.took}. "${note}" became "${there.x}"`)
   return 0
 }
 /** Relay speaks at 24,000 samples a second and listens at 16,000, so this reads between the samples. */
