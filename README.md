@@ -8,7 +8,7 @@ I'm building it for the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-e
 
 ![A frame from a real call: Arjun left a message in Hindi, Rohaan hears it in English, and the panel between them shows what each Sarvam model did](docs/calls.png)
 
-**[Watch a real call, 86 seconds](docs/demo.mp4).** It is this app with the real Sarvam models, in one take and not sped up. The two callers are Bulbul voices.
+**[Watch a real call, 86 seconds](https://cdn.jsdelivr.net/gh/SinghRohaan/Relay@main/docs/demo.mp4).** It is this app with the real Sarvam models, in one take and not sped up. The two callers are Bulbul voices.
 
 ## What works today
 
