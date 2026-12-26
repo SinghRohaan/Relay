@@ -6,22 +6,5 @@
 <meta name="theme-color" content="#06231A">
 <title>Relay</title>
 </head>
-<body>
-<main>
-  <section class="stage" aria-label="The pixel person">
-    <p class="brand">Relay</p>
-    <p class="bubble" id="bubble" aria-live="polite">What time are you training?</p>
-    <button class="person" id="person" aria-label="Make the pixel person do something"><canvas id="canvas"></canvas></button>
-  </section>
-  <section class="say">
-    <h1>Say a time the way you'd say it.</h1>
-    <p class="lead">Relay understands gym times in English and nine Indian languages, mixed or not. This part runs on plain rules, so you can try it without a key.</p>
-    <label for="said">Your friend is training at 7:00 this evening. When can you make it?</label>
-    <input id="said" autocomplete="off" spellcheck="false" maxlength="200" placeholder="saade saat baje">
-    <div class="tries" id="tries" role="group" aria-label="Examples"></div>
-    <p class="answer"><output id="answer" for="said"></output><span id="why"></span></p>
-  </section>
-</main>
-<script type="module" src="/src/main.ts"></script>
-</body>
+<body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
 </html>

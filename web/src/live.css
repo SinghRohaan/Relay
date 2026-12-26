@@ -1,0 +1,35 @@
+/* What the real app adds to app.css. */
+.ava{overflow:hidden}
+.ava img{width:84%;height:84%;object-fit:contain;image-rendering:pixelated;align-self:end}
+.sample{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 16px;background:var(--night);color:rgba(255,255,255,.82);font-size:14px}
+.sample b{color:#fff;font-weight:600}.sample a{color:var(--mint);font-weight:600;text-decoration:none;display:flex;align-items:center;min-height:44px;padding:0 4px;white-space:nowrap}
+a.cta{text-decoration:none}
+.text.quiet{color:var(--muted)}
+.cta.danger{background:var(--danger);color:#fff}
+.round{border-radius:50%;flex:none}
+.hero h1{overflow-wrap:anywhere}
+.live .hero-fig{display:grid;place-items:end center}
+.live .row .t small{overflow-wrap:anywhere}
+.nudge{margin-top:26px}.nudge+.nudge{margin-top:10px}
+.nudge .row .t strong{white-space:normal}
+.nudge .circle-btn{background:var(--tray)}
+.acts2{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:2px 8px 8px}
+.blank{display:grid;justify-items:start;gap:6px}.blank strong{font-family:var(--display);font-size:20px;letter-spacing:-.02em;margin-top:8px}.blank .btn{margin-top:10px}
+.between{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.figure{display:grid;place-items:center;padding:6px 0 14px}
+.toast{position:fixed;z-index:60;left:50%;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 84px);transform:translateX(-50%);display:flex;align-items:center;gap:6px;width:max-content;max-width:min(520px,calc(100vw - 24px));padding:4px 4px 4px 18px;border-radius:22px;background:var(--night);color:#fff;font-size:15px;line-height:1.35;box-shadow:0 18px 40px -16px rgba(0,0,0,.5);animation:toast .35s var(--ease) both}
+@keyframes toast{from{transform:translate(-50%,40%);opacity:0}}
+.toast span{padding:8px 0}.toast button{min-height:44px;padding:0 10px;color:var(--mint);font-weight:600;white-space:nowrap}.toast .x{color:rgba(255,255,255,.7);width:44px;display:grid;place-items:center;padding:0}
+@media (min-width:1000px){.toast{bottom:28px}.sample{border-radius:18px;margin-bottom:12px}}
+.acts3{display:flex;flex-wrap:wrap;gap:8px;padding:6px 8px 8px}.acts3 p,.acts3 form{flex:1 0 100%}.acts3 .input{background:var(--tray);margin:0}.acts3 form .btn{height:auto}
+.post h3,.post>p,.cmt{overflow-wrap:anywhere}
+.open .text{white-space:nowrap}
+/* Touch targets, a visible focus on the two ask boxes, and room for both buttons in the walkthrough's call */
+.chip{min-height:44px;border-radius:22px}
+.ask input,.composer input{min-height:44px}
+.ask:focus-within:has(input:focus-visible),.composer .field:focus-within:has(input:focus-visible){box-shadow:0 0 0 3px var(--mint),0 0 0 5px var(--green)}
+.call .cta-bar .cta{flex:1 1 0;min-width:0}
+/* What a friend left for you on the call */
+.live .letter{margin:2px 12px 12px;padding:12px 14px;border-radius:16px;background:var(--tray)}
+.live .letter p{font-weight:500;line-height:1.4;overflow-wrap:anywhere}
+.live .letter small{display:block;margin-top:4px;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}

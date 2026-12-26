@@ -1,0 +1,42 @@
+.buddy{position:relative;width:620px;height:232px;pointer-events:none;font-family:var(--body);color:var(--ink)}
+.buddy [data-hit]{pointer-events:auto}
+.pixel{position:relative;display:block}
+.pixel canvas{position:absolute;left:50%;bottom:0;transform:translateX(-50%);image-rendering:pixelated;pointer-events:none;max-width:none}
+.buddy-fig{position:absolute;left:50%;bottom:0;transform:translateX(-50%);cursor:grab;touch-action:none;border-radius:24px;-webkit-user-select:none;user-select:none}
+.buddy-fig:active{cursor:grabbing}
+.buddy-card{position:absolute;bottom:58px;width:240px;background:rgba(255,255,255,.97);border-radius:22px;padding:13px;box-shadow:0 0 0 1px rgba(6,35,26,.06),0 10px 22px -10px rgba(6,35,26,.35);animation:buddy-in .42s var(--ease) both}
+.buddy-card.right{left:calc(50% + 62px);transform-origin:0 80%}.buddy-card.left{right:calc(50% + 62px);transform-origin:100% 80%}
+@keyframes buddy-in{from{opacity:0;transform:scale(.9)}}
+.buddy-top{display:flex;gap:10px;align-items:flex-start}
+.buddy-top>div{min-width:0;overflow-wrap:anywhere}
+.buddy-card .ico{width:34px;height:34px}
+.buddy-card strong{display:block;font-weight:600;font-size:15px;letter-spacing:-.01em;line-height:1.25}
+.buddy-card p{color:var(--muted);font-size:13px;line-height:1.4;margin-top:2px}
+.buddy-acts{display:flex;gap:6px;margin-top:11px}
+.buddy-acts button{flex:1;height:36px;border-radius:12px;background:var(--tray);font-weight:600;font-size:13px;text-align:center}
+.buddy-acts .yes{background:var(--night);color:#fff}
+.buddy-menu{padding:7px;width:226px;bottom:6px}
+.buddy-menu>button{display:flex;width:100%;align-items:center;gap:11px;height:41px;padding:0 11px;border-radius:14px;font-weight:600;font-size:14px}
+.buddy-menu button:hover:enabled{background:var(--tray)}
+.buddy-talk{display:flex;gap:4px;margin:2px 4px}
+.buddy-talk button{flex:1;height:36px;border-radius:12px;font-weight:600;font-size:13px;text-align:center;background:#F6F7F5}
+.buddy-talk button:hover:enabled{background:#E7EAE6}
+.buddy-talk button:disabled{color:var(--faint)}
+.buddy-body{display:grid;gap:7px;margin-top:11px;font-size:13px;font-weight:500}
+.buddy-body div:first-child{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.buddy-code{margin-top:11px;padding:10px 0;border-radius:14px;background:var(--tray);text-align:center;font:700 22px/1.2 ui-monospace,Consolas,monospace;letter-spacing:.06em}
+/* Speech: square corners cut by one big pixel, no buttons, clicks pass through. */
+.buddy-say{--p:3px;position:absolute;bottom:112px;width:max-content;max-width:214px;padding:7px 9px;background:#fffdf6;color:#1a1420;font:700 13px/1.35 ui-monospace,Consolas,'Courier New',monospace;overflow-wrap:break-word;box-shadow:calc(-1*var(--p)) 0 #1a1420,var(--p) 0 #1a1420,0 calc(-1*var(--p)) #1a1420,0 var(--p) #1a1420;animation:buddy-say .24s steps(3) both}
+.buddy-say.right{left:calc(50% + 68px)}.buddy-say.left{right:calc(50% + 68px)}
+/* The tail is a staircase of single pixels, each one a shadow of the first. */
+.buddy-say::after{content:"";position:absolute;bottom:9px;left:-3px;width:3px;height:3px;background:#fffdf6;box-shadow:0 -3px #fffdf6,0 -6px #fffdf6,-3px 0 #fffdf6,-3px -3px #fffdf6,-6px 0 #fffdf6,-3px -6px #1a1420,-3px 3px #1a1420,-6px -3px #1a1420,-6px 3px #1a1420,-9px 0 #1a1420}
+.buddy-say.left::after{left:auto;right:-3px;transform:scaleX(-1)}
+@keyframes buddy-say{from{opacity:0;transform:translateY(9px)}}
+@media (prefers-reduced-motion:reduce){.buddy-say,.buddy-card{animation:none}}
+/* The desktop window is 232 px high, so long names are cut and taller cards sit lower. */
+.buddy-top strong,.buddy-top p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.buddy-top p{-webkit-line-clamp:3}
+.buddy-card:has(.buddy-body,.buddy-code){bottom:12px}
+/* The demo in the app: on a phone the card shrinks to the room beside the figure. */
+.lap{container-type:inline-size}
+.lap .buddy-card{max-width:calc(100cqw - 132px)}
