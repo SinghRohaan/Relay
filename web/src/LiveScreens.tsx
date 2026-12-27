@@ -23,6 +23,8 @@ export type Kit = {
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 /** '19:00' becomes '7:00 pm' */
 export const timeText = (t: string) => `${+t.slice(0, 2) % 12 || 12}:${t.slice(3)} ${+t.slice(0, 2) < 12 ? 'am' : 'pm'}`
+/** A plan the way PlanList shows it. */
+export const planRows = (plan: Plan) => plan.lifts.map(l => ({ name: l.name, sub: `${l.muscle}, ${count(l.sets.length, 'set')}`, kg: l.sets[0].kg === '' ? (byName(l.name)?.equipment === 'Bodyweight' ? 'No weight' : 'Your weight') : `${[...new Set(l.sets.map(x => x.kg))].join(', ')} kg`, reps: l.sets.map(x => x.reps).join(', ') + ' reps', why: l.why + (l.last ? ` Last time ${showSets(l.last.sets)}.` : '') }))
 const clockOf = (at: number) => { const d = new Date(at), p = (n: number) => String(n).padStart(2, '0'); return timeText(`${p(d.getHours())}:${p(d.getMinutes())}`) }
 const localDay = (at: number) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 export const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
@@ -142,7 +144,7 @@ export function TodaysPlan(k: Kit) {
     <div className="pad">
       {plan.lifts.length > 0 && <div className="chips x" style={{ marginBottom: 12 }}><button className="chip" aria-pressed={short} onClick={() => setShort(!short)}><Icon n="clock" s="sm" />Only 30 minutes</button><button className="chip" onClick={() => go('you')}><Icon n="shield" s="sm" />{p.hurts.length ? 'Change what hurts' : 'Something hurts'}</button></div>}
       {plan.hurts.length > 0 && <div className="note sun" style={{ margin: '0 0 12px' }}><Icon n="shield" s="sm" /><span>{plan.cut.length ? `Left out because of your ${list(plan.hurts).toLowerCase()}: ${list(plan.cut)}. ` : `Planned around your ${list(plan.hurts).toLowerCase()}. `}If the pain is sharp or stays, stop and see a doctor or a physio.</span></div>}
-      {plan.lifts.length > 0 && <PlanList key={String(short)} rows={plan.lifts.map(l => ({ name: l.name, sub: `${l.muscle}, ${count(l.sets.length, 'set')}`, kg: l.sets[0].kg === '' ? (byName(l.name)?.equipment === 'Bodyweight' ? 'No weight' : 'Your weight') : `${[...new Set(l.sets.map(x => x.kg))].join(', ')} kg`, reps: l.sets.map(x => x.reps).join(', ') + ' reps', why: l.why + (l.last ? ` Last time ${showSets(l.last.sets)}.` : '') }))} />}
+      {plan.lifts.length > 0 && <PlanList key={String(short)} rows={planRows(plan)} />}
       {s.voice && <button className="cta light" style={{ marginTop: 12 }} onClick={() => go('photo')}><Icon n="cam" />Use a photo of your own plan</button>}
       <button className="cta light" style={{ marginTop: 10 }} onClick={() => start(true)}><Icon n="plus" />{w ? 'Back to your open workout' : 'Start an empty workout'}</button>
       {canAsk(k) && <button className="cta light" style={{ marginTop: 10 }} onClick={() => go('ask')}><Icon n="friends" />Ask friends to come</button>}

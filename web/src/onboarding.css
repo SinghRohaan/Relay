@@ -5,7 +5,7 @@
 .ob-side::after{content:"";position:absolute;inset:auto 0 -1px;height:70px;background:linear-gradient(rgba(241,242,239,0),var(--bg))}
 .ob-pitch{margin-top:34px;position:relative;z-index:1}
 .ob-pitch h1,.ob-pitch h2{font-family:var(--display);font-weight:800;font-size:42px;line-height:.98;letter-spacing:-.04em;max-width:9em;text-wrap:balance}
-.ob-pitch p{margin-top:12px;font-size:16px;line-height:1.45;color:rgba(255,255,255,.86);max-width:34ch}
+.ob-pitch p{margin-top:12px;text-wrap:balance;font-size:16px;line-height:1.45;color:rgba(255,255,255,.86);max-width:34ch}
 .ob-fig,.setup .ob-side{display:none}
 .ob-main{overflow-x:clip}
 .ob-form{width:100%;max-width:560px;margin:0 auto}
@@ -14,6 +14,7 @@
 .setup .ob-main{min-height:100dvh}
 .setup .ob-form{min-height:100dvh;display:flex;flex-direction:column}
 .setup .screen{flex:1;width:100%;max-width:none}
+.welcome :is(h1,h2){outline:0}
 .setup .page-title{outline:0;padding-top:10px}
 .ob-h2{font-family:var(--display);font-weight:700;font-size:20px;letter-spacing:-.02em;padding:0 6px;margin:22px 0 10px}
 .ob-h2:first-child{margin-top:0}
@@ -29,7 +30,7 @@
 .ob-bad{color:var(--danger);font-weight:500}.ob-bad.wide{padding:0 16px 10px;font-size:14px}
 .ob-hint.mid,.ob-swap{text-align:center}.ob-hint.mid{padding-top:10px}
 .ob-swap{color:var(--muted);font-size:15px;margin-top:8px}.ob-swap .text{font-size:15px;min-height:44px;padding:0 4px}
-.welcome .cta{margin-top:6px}
+.welcome .cta{margin-top:6px}.hello .cta{margin-top:14px}
 .ob-tour{display:flex;align-items:center;gap:12px;margin-top:14px;padding:14px 16px;border-radius:20px;color:inherit;text-decoration:none;border:1px solid var(--line);transition:background .15s}
 .ob-tour:hover{background:#fff}.ob-tour .t{flex:1}.ob-tour strong{display:block;font-weight:600}.ob-tour small{color:var(--muted);font-size:14px}.ob-tour svg{color:var(--faint)}
 .spin{width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(255,255,255,.3);border-top-color:var(--mint);animation:spin .8s linear infinite}

@@ -16,7 +16,7 @@ export const Month = ({ grid, days, today }: { grid: string[]; days: string[]; t
 
 export function PlanList({ rows }: { rows: { name: string; sub?: string; kg: string; reps: string; why: string }[] }) {
   const [open, setOpen] = useState(0)
-  return <ul className="card">{rows.map((r, k) => <li key={r.name}><button className="row" aria-expanded={open === k} onClick={() => setOpen(open === k ? -1 : k)}><span className={'ico ' + TONE[byName(r.name)?.muscle ?? 'Core']}><Icon n="lift" /></span>
+  return <ul className="card">{rows.map((r, k) => <li key={r.name}><button type="button" className="row" aria-expanded={open === k} onClick={() => setOpen(open === k ? -1 : k)}><span className={'ico ' + TONE[byName(r.name)?.muscle ?? 'Core']}><Icon n="lift" /></span>
     <span className="t"><strong>{r.name}</strong><small>{r.sub}</small></span><span className="r">{r.kg}<small>{r.reps}</small></span></button>
     {open === k && <p className="sub" style={{ padding: '0 14px 14px 70px' }}>{r.why}</p>}</li>)}</ul>
 }
