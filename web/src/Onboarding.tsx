@@ -30,7 +30,7 @@ function AccountFields({ up, v, set, bad }: { up: boolean; v: Acc; set: (v: Acc)
 
 /** Everyone who isn't signed in. New people see what Relay does and get their first workout before it asks for an account. The address stays as it is, so an invite or a laptop code is still there afterwards. */
 export function Welcome({ onIn }: { onIn: () => Promise<void> }) {
-  const q = new URLSearchParams(location.search), link = q.has('link'), join = q.get('join'), [old, setOld] = useState<boolean>(link || !!history.state?.signin), [from, setFrom] = useState(''), [run, setRun] = useState(0), moved = useRef(false), left = useRef(false)
+  const q = new URLSearchParams(location.search), link = q.has('link'), join = q.get('join'), [old, setOld] = useState<boolean>(history.state ? !!history.state.signin : link), [from, setFrom] = useState(''), [run, setRun] = useState(0), moved = useRef(false), left = useRef(false)
   const show = (x: boolean) => { moved.current = true; setOld(x) }
   // Signing in is a page in the browser's history too, so the back button returns to the question you were on
   useEffect(() => { const pop = (e: PopStateEvent) => { if (!left.current) show(!!e.state?.signin) }; addEventListener('popstate', pop); return () => removeEventListener('popstate', pop) }, [])
@@ -77,7 +77,8 @@ const localDay = () => { const n = new Date(); return new Date(n.getTime() - n.g
 /** The questions, ending in a first workout. Without an account (`state` is null) they start by showing what Relay does, and end by asking for one to keep it all. Saves the profile last, because the app opens as soon as there is one. */
 export function Onboarding({ state, onDone, from, focus, onSignIn }: { state: State | null; onDone: () => Promise<void>; from?: string; focus?: boolean; onSignIn?: () => void }) {
   const key = state ? DRAFT + ':' + state.me.id : DRAFT, top: Step = state ? 'goal' : 'hello'
-  const [d, setD] = useState<Draft>(() => { const fresh = blank(top); try { const d: Draft = { ...fresh, ...JSON.parse(sessionStorage.getItem(key) ?? sessionStorage.getItem(DRAFT) ?? '{}') }; return state && d.at === 'account' ? { ...d, at: 'done' } : d } catch { return fresh } })
+  const [d, setD] = useState<Draft>(() => { const fresh = blank(top); try { const kept = (k: string): Partial<Draft> => JSON.parse(sessionStorage.getItem(k) ?? '{}'), last = kept(DRAFT), d: Draft = { ...fresh, ...(last.goal ? last : kept(key)) }; // answers given just now, signed out, are the newest
+     return state && d.at === 'account' ? { ...d, at: 'done' } : d } catch { return fresh } })
   const [acc, setAcc] = useState<Acc>({ name: '', username: '', password: '' }), made = useRef(false)
   const [wrong, setWrong] = useState<Wrong | null>(null), [slip, setSlip] = useState<Slip | null>(null), [err, setErr] = useState<{ error: string; field?: string } | null>(null), [busy, setBusy] = useState(false), [young, setYoung] = useState(false), left = useRef(false), title = useRef<HTMLHeadingElement>(null)
   useEffect(() => { if (!left.current) try { sessionStorage.setItem(key, JSON.stringify(d)); if (state) sessionStorage.removeItem(DRAFT) } catch { /* storage is off or full: it still works until a reload */ } }, [d, key])
