@@ -1,10 +1,13 @@
-// The Sarvam services a call needs: hear, understand, be sure, translate, speak. Checked against the docs on 26 December 2026:
+// Every Sarvam service Relay uses: hear, understand, be sure, translate, speak, write down sets, read a plan. Checked against the docs on 27 December 2026:
 //   Speech to text  https://docs.sarvam.ai/api-reference/speech-to-text/transcribe        POST /speech-to-text, multipart, up to 30 seconds
 //   Chat            https://docs.sarvam.ai/api-reference/chat/chat-completions-v2         POST /v2/chat/completions
 //   JSON answers    https://docs.sarvam.ai/api/api-guides-tutorials/chat-completion/overview  json_schema with strict, reasoning_effort null
 //   Decisions       https://docs.sarvam.ai/api/token-factory/decisions-api                POST /v2/systemone, a probability for every answer
 //   Translate       https://docs.sarvam.ai/api-reference/text/translate-text               POST /translate, up to 1,000 characters with Mayura
 //   Text to speech  https://docs.sarvam.ai/api-reference/text-to-speech/convert           POST /text-to-speech, base64 audio in `audios`
+//   Dictate         https://docs.sarvam.ai/api-reference/dictate/clip                      POST /v2/dictate, multipart, up to 30 seconds, JSON through output_rules
+//   Document AI     https://docs.sarvam.ai/api-reference/doc-ai/job/extract                POST /doc-ai/v1/job/extract, then its status and results
+//   Token Factory   https://docs.sarvam.ai/api/token-factory/models                        open models on the same chat endpoint
 //   Voices          https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/best-practices
 //   Errors, retries https://docs.sarvam.ai/api/getting-started/errors-troubleshooting
 //   Prices          https://docs.sarvam.ai/api/getting-started/pricing
@@ -13,9 +16,9 @@ import { createHash } from 'node:crypto'
 import type { Lang } from '../shared/api.ts'
 import { isTime } from './times.ts'
 
-export const MODELS = { hear: 'saaras:v4', think: 'sarvam-105b', sure: 'sarvam-prism', translate: 'mayura:v1', speak: 'bulbul:v4-flash' } as const
-/** Rupees, pay as you go: a minute heard, a million tokens read and written, a million read by Prism, a thousand characters spoken, a thousand translated. */
-export const PRICE = { minute: 0.49, read: 10, write: 25, sure: 4, chars: 2, translate: 2 }
+export const MODELS = { hear: 'saaras:v4', think: 'sarvam-105b', sure: 'sarvam-prism', translate: 'mayura:v1', speak: 'bulbul:v4-flash', backup: 'gemma4' } as const
+/** Rupees, pay as you go: a minute heard, a million tokens read and written, a million read by Prism, a thousand characters spoken, a thousand translated, a minute dictated, a page read. */
+export const PRICE = { minute: 0.49, read: 10, write: 25, sure: 4, chars: 2, translate: 2, dictate: 0.5, page: 1 }
 const VOICES: Record<Lang, string> = {
   'en-IN': 'aparna_en_companion', 'hi-IN': 'aparna_hi_customer', 'ta-IN': 'nila_ta_customer', 'te-IN': 'kavitha_te_conversation', 'kn-IN': 'sahana_kn_customer', 'ml-IN': 'anagha_ml_companion',
   'mr-IN': 'ishita_mr_conversational', 'bn-IN': 'roopa_bn_conversational', 'gu-IN': 'pooja_gu_conversational', 'pa-IN': 'anand_pa_conversation',
@@ -31,13 +34,13 @@ export class SarvamError extends Error {
 }
 const kindOf = (s: number): Trouble => s === 401 || s === 403 ? 'key' : s === 402 ? 'credits' : s === 429 || s >= 500 ? 'busy' : 'bad'
 
-/** One request with a time limit, tried once more on 429, 500, 502 and 503 as the docs advise. */
-async function ask(path: string, make: () => { body: BodyInit; json: boolean }, ms: number): Promise<Record<string, unknown>> {
+/** One request with a time limit, tried once more on 429, 500, 502 and 503 as the docs advise. Without a body it is a GET. */
+async function ask(path: string, make: (() => { body: BodyInit; json: boolean }) | null, ms: number): Promise<Record<string, unknown>> {
   const key = process.env.SARVAM_API_KEY; if (!key) throw new SarvamError('key')
   for (let go = 0; ; go++) {
-    const { body, json } = make(); let r: Response, j: Record<string, unknown> | null
+    const { body, json } = make?.() ?? { body: undefined, json: false }; let r: Response, j: Record<string, unknown> | null
     try {
-      r = await fetch((process.env.SARVAM_BASE || 'https://api.sarvam.ai') + path, { method: 'POST', headers: { 'api-subscription-key': key, ...(json ? { 'content-type': 'application/json' } : {}) }, body, signal: AbortSignal.timeout(ms), redirect: 'error' })
+      r = await fetch((process.env.SARVAM_BASE || 'https://api.sarvam.ai') + path, { method: make ? 'POST' : 'GET', headers: { 'api-subscription-key': key, ...(json ? { 'content-type': 'application/json' } : {}) }, body, signal: AbortSignal.timeout(ms), redirect: 'error' })
       j = await r.json().catch(e => { if ((e as Error).name === 'TimeoutError') throw e; return null }) as Record<string, unknown> | null
     } catch (e) { throw new SarvamError((e as Error).name === 'TimeoutError' ? 'slow' : 'offline') }
     if (r.ok) { if (!j || typeof j !== 'object') throw new SarvamError('bad', r.status); return j }
@@ -74,13 +77,17 @@ language: the language they spoke.
 acknowledgement: at most five friendly words in that language and its own script that show you heard them, without numbers, times, names or questions. Empty if there is nothing to say.
 english: a short, literal English translation of the reply.`
 
-/** The model only labels the reply. Everything it returns is checked, and the rules in calls.ts decide what happens. */
+/** The model only labels the reply. Everything it returns is checked, and the rules in calls.ts decide what happens. When sarvam-105b is busy or slow, an open model from Token Factory answers instead, so a call doesn't stall. */
 export async function understand(said: string, about: { question: string; time: string | null; now: string }): Promise<Meaning> {
+  try { return await label(MODELS.think, said, about) }
+  catch (e) { if (!(e instanceof SarvamError) || !['busy', 'slow', 'bad'].includes(e.kind)) throw e; try { return await label(MODELS.backup, said, about) } catch { throw e } }
+}
+export async function label(model: string, said: string, about: { question: string; time: string | null; now: string }): Promise<Meaning> {
   const j = await ask('/v2/chat/completions', () => ({ json: true, body: JSON.stringify({
-    model: MODELS.think, temperature: 0, max_tokens: 300, reasoning_effort: null, // no thinking: a label is needed in under a second
+    model, temperature: 0, max_tokens: 300, reasoning_effort: null, // no thinking: a label is needed in under a second
     messages: [{ role: 'system', content: RULES }, { role: 'user', content: JSON.stringify({ question: about.question, time_in_question: about.time, time_now: about.now, reply: said }) }],
     response_format: { type: 'json_schema', json_schema: { name: 'reply_label', strict: true, schema: SCHEMA } },
-  }) }), 9_000)
+  }) }), 4_500)
   const text = (j.choices as { message?: { content?: unknown } }[] | undefined)?.[0]?.message?.content
   let x: Record<string, unknown> | null = null; try { x = typeof text === 'string' ? JSON.parse(text) : null } catch { /* handled below */ }
   if (!x || typeof x !== 'object' || !INTENTS.includes(x.intent as Intent)) throw new SarvamError('bad', 200)
@@ -108,6 +115,39 @@ export async function translate(text: string, from: Lang | null, to: Lang): Prom
   const j = await ask('/translate', () => ({ json: true, body: JSON.stringify({ input: text.slice(0, 1000), source_language_code: from ?? 'auto', target_language_code: to, model: MODELS.translate, mode: 'modern-colloquial' }) }), 6_000)
   if (typeof j.translated_text !== 'string' || !j.translated_text.trim()) throw new SarvamError('bad', 200)
   return j.translated_text.replace(/\s+/g, ' ').trim().slice(0, 400)
+}
+
+const SETS = `Return only JSON: {"sets":[{"exercise":"","weight":null,"reps":0}]}. One entry for every set this person says they did, in order. "exercise" is the name they said in English, or "" when they named none. "weight" is the number they said, never converted, or null when they said none. "reps" is how many they did in that set. "Three sets of eight" is three entries. If they correct themselves, use the correction. "Same weight, eight reps" is one entry with "exercise" "", "weight" null and "reps" 8. Return {"sets":[]} only when they gave no number of reps at all, or talk about something else. Never add a number that was not said.`
+/** Dictate hears a recording and writes the sets down in one go. `out` is unchecked: shared/sets.ts compares it with `heard`. */
+export async function writeSets(wav: Uint8Array, names: string[]): Promise<{ heard: string; out: unknown }> {
+  const j = await ask('/v2/dictate', () => {
+    const f = new FormData(); f.set('file', new Blob([wav as Uint8Array<ArrayBuffer>], { type: 'audio/wav' }), 'sets.wav'); f.set('mode', 'codemix'); f.set('output_rules', SETS)
+    f.set('vocabulary', JSON.stringify([...new Set(names.map(n => n.trim().slice(0, 60)).filter(Boolean))].slice(0, 60).map(word => ({ word })))); return { body: f, json: false }
+  }, 15_000)
+  if (typeof j.transcript !== 'string' || typeof j.text !== 'string') throw new SarvamError('bad', 200)
+  const o = (j.output as { text?: unknown } | undefined)?.text; let out: unknown = null; try { out = typeof o === 'string' ? JSON.parse(o.replace(/^\s*```(?:json)?|```\s*$/g, '')) : null } catch { /* the checks refuse null */ }
+  return { heard: [j.transcript, j.text].join(' \n ').slice(0, 2000), out }
+}
+
+const PLAN = { type: 'object', properties: { title: { type: 'string', description: 'The name of the workout, such as Push day. Empty if none is written.' }, exercises: { type: 'array', description: 'Every exercise in the plan, top to bottom, also the ones without numbers.', items: { type: 'object', properties: {
+  name: { type: 'string', description: 'The exercise as written, without numbers.' }, sets: { type: 'integer', description: 'How many sets. In "4 x 8" it is 4.' }, reps: { type: 'integer', description: 'Reps in each set. In "4 x 8" it is 8. For a range such as 8-12, the lower number.' }, weight_kg: { type: 'number', description: 'The weight in kilograms, if one is written.' } } } } } }
+/** Document AI reads a photo of a gym plan. `sure` gives how sure it was of a line, from 0 to 1. The result is unchecked: see checkWritten. */
+export async function readPlan(photo: Uint8Array, type: 'image/jpeg' | 'image/png', tick = 700, most = 40_000): Promise<{ out: unknown; sure: (row: number) => number }> {
+  const job = await ask('/doc-ai/v1/job/extract', () => {
+    const f = new FormData(); f.set('file', new Blob([photo as Uint8Array<ArrayBuffer>], { type }), type === 'image/png' ? 'plan.png' : 'plan.jpg'); f.set('schema', JSON.stringify(PLAN)); f.set('language', 'en-IN'); f.set('mode', 'basic'); f.set('auto_orient', 'true')
+    f.set('instructions', 'This is a gym workout plan, often handwritten. List every exercise, also one written without numbers such as "Pushups till failure". Leave a value empty when it is not written. Never guess one.'); return { body: f, json: false }
+  }, 20_000), id = job.job_id
+  if (typeof id !== 'string' || !/^[\w-]{8,64}$/.test(id)) throw new SarvamError('bad', 200)
+  for (const end = Date.now() + most; ;) {
+    await new Promise(ok => setTimeout(ok, tick)); const { status } = await ask(`/doc-ai/v1/job/${id}/status`, null, 8_000)
+    if (status === 'completed' || status === 'partially_completed') break
+    if (status === 'failed' || status === 'rejected') throw new SarvamError('bad', 200)
+    if (Date.now() > end) throw new SarvamError('slow')
+  }
+  const r = await ask(`/doc-ai/v1/job/${id}/results`, null, 10_000), notes = (r.annotations as { exercises?: unknown } | undefined)?.exercises
+  const sure = (i: number) => { const row = Array.isArray(notes) ? notes[i] as Record<string, { confidence?: unknown }> | undefined : undefined, value = ((r.result as { exercises?: Record<string, unknown>[] } | undefined)?.exercises?.[i]) ?? {}
+    return Math.min(1, ...Object.entries(row ?? {}).filter(([k, x]) => value[k] !== null && value[k] !== undefined && typeof x?.confidence === 'number').map(([, x]) => x.confidence as number)) }
+  return { out: r.result, sure }
 }
 
 // Lines repeat a lot, so finished audio is kept in memory and two people asking at once share one request.

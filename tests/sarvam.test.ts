@@ -43,7 +43,12 @@ test('errors and one retry', async () => {
 test('no key, a wrong key, nobody there, too slow', async () => {
   process.env.SARVAM_API_KEY = ''; await fails(hear(sound()), 'key'); assert.equal(fake.seen.length, 0); process.env.SARVAM_API_KEY = 'wrong'; await fails(hear(sound()), 'key')
   process.env.SARVAM_API_KEY = KEY; process.env.SARVAM_BASE = 'http://127.0.0.1:9'; await fails(hear(sound()), 'offline'); process.env.SARVAM_BASE = fake.base
-  fake.faults.push({ path: '/v2/chat/completions', wait: 9600 }); const t = Date.now(); await fails(understand('slow', Q), 'slow'); assert.ok(Date.now() - t < 9500)
+  fake.faults.push({ path: '/v2/chat/completions', wait: 5000 }, { path: '/v2/chat/completions', wait: 5000 }); const t = Date.now(); await fails(understand('slow', Q), 'slow'); assert.ok(Date.now() - t < 9500)
+})
+test('an open model steps in when 105B is busy', async () => {
+  fake.label('pakka', { intent: 'yes', language: 'hi-IN' }); fake.seen.length = 0; fake.faults.push({ path: '/v2/chat/completions', status: 503, retryAfter: '0.05' }, { path: '/v2/chat/completions', status: 503 })
+  assert.equal((await understand('pakka', Q)).intent, 'yes'); assert.deepEqual(fake.seen.map(x => x.fields.model ?? 'fault'), ['fault', 'fault', 'gemma4'])
+  fake.seen.length = 0; fake.faults.push({ path: '/v2/chat/completions', status: 402, code: 'insufficient_quota_error' }); await fails(understand('pakka', Q), 'credits'); assert.equal(fake.seen.length, 1) // no credits is no credits for both
 })
 test('how sure a yes is', async () => {
   fake.seen.length = 0; fake.label('dekhte hain', { dodging: 0.9, danger: 0.01 }); assert.deepEqual(await weigh('dekhte hain', 'Are you coming?'), { dodging: 0.9, danger: 0.01 }); const f = fake.seen[0].fields as { model: string; state: string; questions: Record<string, { type: string }> }
