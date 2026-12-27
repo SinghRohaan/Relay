@@ -1,4 +1,4 @@
-// State, invites and friends. Routes are mounted under /api by app.ts.
+// State, friends, workouts, nudges. Routes are mounted under /api by app.ts.
 import { Hono, type Context } from 'hono'
 import { etag } from 'hono/etag'
 import type { Friend, Look, Nudge, Profile, Settings, State, Workout } from '../shared/api.ts'
@@ -8,7 +8,7 @@ import { all, dayIn, id, one, run, todayOf, user, type UserRow } from './db.ts'
 import { ringFor, todaysMeet } from './meets.ts'
 
 const DAY = 86400000, MINUTE = 60000
-const MAX = { friends: 100, feed: 30, mine: 400 }
+const MAX = { friends: 100, feed: 30, mine: 400, lifts: 30, sets: 20, comments: 200 }
 /** How a workout is kept: people as ids, so a new name shows everywhere and a deleted account leaves nothing behind. */
 type Kept = { title: string; note?: string; mins: number; lifts: Workout['lifts']; likes: string[]; comments: { by: string; text: string }[]; with: string[] }
 type Row = { id: string; user: string; day: string; at: number; json: string; shared: number }
@@ -33,6 +33,9 @@ export function friendsOf(me: UserRow, now = Date.now()): (Friend & { nudged: bo
   })
 }
 const mondayOf = (day: string) => new Date(Date.parse(day) - (new Date(day).getUTCDay() + 6) % 7 * DAY).toISOString().slice(0, 10)
+/** Any workout today, shared or not, on this person's own calendar. */
+const trained = (u: UserRow, now = Date.now()) => !!one('SELECT 1 FROM workouts WHERE user = ? AND day = ?', u.id, dayIn(u.tz, now))
+
 /** Turns kept rows into what the app shows, looking every name up once. */
 function open(rows: Row[]): Workout[] {
   const kept = rows.map(r => JSON.parse(r.json) as Kept), ids = [...new Set(rows.flatMap((r, i) => [r.user, ...kept[i].likes, ...kept[i].with, ...kept[i].comments.map(c => c.by)]))]
@@ -59,9 +62,39 @@ export const nudgesFor = (me: UserRow, now = Date.now()): Nudge[] => todayOf(me,
   all<Nudge>('SELECT n.id, u.name "from", n.sender fromId, n.text, n.at FROM nudges n JOIN friends f ON f.a = n.target AND f.b = n.sender JOIN users u ON u.id = n.sender WHERE n.target = ? AND n.seen = 0 AND n.at > ? ORDER BY n.at DESC', me.id, now - 2 * DAY)
     .filter(n => dayIn(me.tz, n.at) === dayIn(me.tz, now))
 
+/** Once per sender, friend and day. Having trained is news, so it still goes out after a question, and replaces it. `quiet` keeps it from showing, for a friend who already trained without sharing. */
+function nudge(from: UserRow, to: string, kind: 'asking' | 'trained', text: string, quiet = false) {
+  const now = Date.now(), sent = all<{ id: string; at: number; kind: string }>('SELECT id, at, kind FROM nudges WHERE sender = ? AND target = ? AND at > ?', from.id, to, now - 2 * DAY).filter(n => dayIn(from.tz, n.at) === dayIn(from.tz, now))
+  if (sent.some(n => n.kind === 'trained' || n.kind === kind)) return
+  for (const n of sent) run('UPDATE nudges SET seen = 1 WHERE id = ?', n.id)
+  run('INSERT INTO nudges VALUES (?,?,?,?,?,?,?)', id(), from.id, to, text, now, quiet ? 1 : 0, kind)
+}
+
 type Body = Record<string, unknown>
 const body = async (c: Context): Promise<Body> => { const b = await c.req.json().catch(() => null); return b && typeof b === 'object' && !Array.isArray(b) ? b as Body : {} }
 const text = (v: unknown) => typeof v === 'string' ? v.trim() : ''
+/** Checks a finished workout. Returns a sentence when something is wrong with it. */
+function read(b: Body, me: UserRow): string | Omit<Kept, 'likes' | 'comments'> {
+  const title = text(b.title) || 'Workout', note = text(b.note), mins = b.mins
+  if (title.length > 80) return 'Keep the title under 80 characters.'
+  if (note.length > 500) return 'Keep the note under 500 characters.'
+  if (typeof mins !== 'number' || !Number.isInteger(mins) || mins < 1 || mins > 600) return 'Enter how long it took, from 1 to 600 minutes.'
+  if (!Array.isArray(b.lifts) || !b.lifts.length) return 'Log at least one set first.'
+  if (b.lifts.length > MAX.lifts) return `That is more than ${MAX.lifts} exercises.`
+  const lifts: Workout['lifts'] = []
+  for (const l of b.lifts as Body[]) {
+    const name = text(l?.name), sets = l?.sets
+    if (!name || name.length > 60) return 'Every exercise needs a name of up to 60 characters.'
+    if (!Array.isArray(sets) || !sets.length || sets.length > MAX.sets) return `Log 1 to ${MAX.sets} sets for ${name}.`
+    if (!sets.every((s: Body) => typeof s?.kg === 'number' && s.kg >= 0 && s.kg <= 1000 && typeof s.reps === 'number' && Number.isInteger(s.reps) && s.reps >= 1 && s.reps <= 1000)) return `Check the weight and reps for ${name}.`
+    lifts.push({ name, sets: sets.map((s: { kg: number; reps: number }) => ({ kg: Math.round(s.kg * 100) / 100, reps: s.reps })) })
+  }
+  const mates = new Set(friendIds(me.id))
+  return { title, note: note || undefined, mins, lifts, with: Array.isArray(b.with) ? [...new Set(b.with as string[])].filter(x => mates.has(x)) : [] }
+}
+/** A workout you may see: your own, or one a friend shared. */
+const visible = (wid: string, me: string) => { const w = one<Row>('SELECT * FROM workouts WHERE id = ?', wid); return w && (w.user === me || (w.shared && areFriends(me, w.user))) ? w : undefined }
+const keep = (w: Row, k: Kept) => run('UPDATE workouts SET json = ? WHERE id = ?', JSON.stringify(k), w.id)
 const pid = (c: Context) => c.req.param('id') ?? ''
 const gone = (c: Context) => c.json({ error: "That isn't here anymore." }, 404)
 
@@ -69,6 +102,38 @@ export const social = new Hono<Env>()
 social.get('/state', signedIn, etag(), c => {
   const me = c.get('user'), tz = zone(c.req.header('x-tz')); if (tz && tz !== me.tz) { run('UPDATE users SET tz = ? WHERE id = ?', tz, me.id); me.tz = tz } // days follow the person when they travel
   c.header('Cache-Control', 'private, no-cache'); return c.json(stateFor(me))
+})
+
+/** The page picks the id, so sending the same workout again (double tap, lost connection) updates it instead of adding another. */
+social.post('/workouts', signedIn, async c => {
+  const b = await body(c), me = c.get('user'), k = read(b, me), now = Date.now()
+  if (typeof k === 'string') return c.json({ error: k }, 400)
+  if (typeof b.shared !== 'boolean') return c.json({ error: 'Choose whether to share it.' }, 400)
+  if (b.id !== undefined && !/^[\w-]{16,40}$/.test(String(b.id))) return c.json({ error: 'That workout id is not valid.' }, 400)
+  const wid = b.id === undefined ? id() : String(b.id), was = one<Row>('SELECT * FROM workouts WHERE id = ?', wid)
+  if (was && was.user !== me.id) return c.json({ error: 'That workout id is taken.' }, 409)
+  const at = was?.at ?? (typeof b.at === 'number' && b.at <= now && b.at > now - 7 * DAY ? Math.floor(b.at) : now), day = was?.day ?? dayIn(me.tz, at) // `at` is when it was finished, for one sent late
+  const old = was && JSON.parse(was.json) as Kept, json = JSON.stringify({ ...k, likes: old?.likes ?? [], comments: old?.comments ?? [] } satisfies Kept)
+  if (was) run('UPDATE workouts SET json = ?, shared = ? WHERE id = ?', json, +b.shared, wid)
+  else run('INSERT INTO workouts VALUES (?,?,?,?,?,?)', wid, me.id, day, at, json, +b.shared)
+  if (b.shared && settingsOf(me).tellFriends && day === dayIn(me.tz, now)) for (const f of friendIds(me.id)) { const u = !k.with.includes(f) && user(f); if (u) nudge(me, f, 'trained', `${me.name} just trained. It's your turn.`, trained(u, now)) }
+  return c.json({ ok: true, id: wid })
+})
+social.delete('/workouts/:id', signedIn, c => run('DELETE FROM workouts WHERE id = ? AND user = ?', pid(c), c.get('user').id).changes ? c.json({ ok: true }) : gone(c))
+social.post('/workouts/:id/like', signedIn, async c => {
+  const me = c.get('user').id, { on } = await body(c), w = visible(pid(c), me)
+  if (!w) return gone(c)
+  const k = JSON.parse(w.json) as Kept, rest = k.likes.filter(x => x !== me)
+  keep(w, { ...k, likes: (typeof on === 'boolean' ? on : rest.length === k.likes.length) ? [...rest, me] : rest }); return c.json({ ok: true })
+})
+social.post('/workouts/:id/comments', signedIn, async c => {
+  const me = c.get('user').id, t = text((await body(c)).text), w = visible(pid(c), me)
+  if (!w) return gone(c)
+  if (!t || t.length > 300) return c.json({ error: t ? 'Keep comments under 300 characters.' : 'Write something first.' }, 400)
+  const k = JSON.parse(w.json) as Kept, last = k.comments.at(-1)
+  if (last?.by === me && last.text === t) return c.json({ ok: true }) // the same comment sent twice
+  if (k.comments.length >= MAX.comments) return c.json({ error: 'This post has too many comments.' }, 400)
+  keep(w, { ...k, comments: [...k.comments, { by: me, text: t }] }); return c.json({ ok: true })
 })
 
 /** A link lasts 14 days. Asking again within a week gives the same one, so a link you just sent has at least a week left. */
@@ -93,3 +158,13 @@ social.delete('/friends/:id', signedIn, c => {
   if (!run('DELETE FROM friends WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)', me, f, f, me).changes) return gone(c)
   run('DELETE FROM invites WHERE user = ?', me); return c.json({ ok: true }) // or they could come back with an old link
 })
+
+social.post('/nudges', signedIn, async c => {
+  const me = c.get('user'), to = text((await body(c)).to)
+  if (!areFriends(me.id, to)) return c.json({ error: "You aren't friends with them." }, 404)
+  const f = friendsOf(me).find(x => x.id === to)!
+  if (f.trainedToday) return c.json({ error: `${f.name} already trained today.` }, 409)
+  const done = one('SELECT 1 FROM workouts WHERE user = ? AND day = ? AND shared = 1', me.id, dayIn(me.tz))
+  nudge(me, to, done ? 'trained' : 'asking', done ? `${me.name} already trained today. It's your turn.` : `${me.name} is asking if you're training today.`); return c.json({ ok: true })
+})
+social.post('/nudges/:id/seen', signedIn, c => run('UPDATE nudges SET seen = 1 WHERE id = ? AND target = ?', pid(c), c.get('user').id).changes ? c.json({ ok: true }) : gone(c))
