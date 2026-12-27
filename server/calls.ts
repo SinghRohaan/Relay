@@ -271,7 +271,7 @@ const TROUBLE: Record<string, string> = { key: "The Sarvam key isn't working, so
 const saveCall = (cid: string, c: Call) => run('UPDATE calls SET json = ?, meet = ? WHERE id = ?', JSON.stringify(c.state === 'over' && c.last ? { ...c, q: '', names: [], last: { ...c.last, you: null } } : c), c.meet, cid)
 const find = (cid: string, uid: string) => { const r = one<Row>('SELECT * FROM calls WHERE id = ? AND user = ?', cid, uid); return r && { row: r, c: JSON.parse(r.json) as Call } }
 const room = (me: UserRow, at = Date.now()): Room => ({ me, set: settingsOf(me), at, now: { at, min: nowIn(me.tz, at) }, friends: friendsOf(me, at).map(f => ({ id: f.id, name: f.name })) })
-const wavSeconds = (b: Uint8Array) => { const v = new DataView(b.buffer, b.byteOffset, b.byteLength), tag = (i: number) => String.fromCharCode(...b.subarray(i, i + 4)); return b.length > 44 && tag(0) === 'RIFF' && tag(8) === 'WAVE' && v.getUint16(22, true) === 1 && v.getUint32(24, true) === 16000 && v.getUint16(34, true) === 16 ? (b.length - 44) / 32000 : 0 }
+export const wavSeconds = (b: Uint8Array) => { const v = new DataView(b.buffer, b.byteOffset, b.byteLength), tag = (i: number) => String.fromCharCode(...b.subarray(i, i + 4)); return b.length > 44 && tag(0) === 'RIFF' && tag(8) === 'WAVE' && v.getUint16(22, true) === 1 && v.getUint32(24, true) === 16000 && v.getUint16(34, true) === 16 ? (b.length - 44) / 32000 : 0 }
 /** Puts a message into the host's language. If that fails they get it the way it was said. */
 async function pass(c: Call, x: { text: string; from: Lang | null }, voice: boolean) {
   const host = user(load(c.meet!)?.host ?? ''), to = host && profile(host)?.lang || 'en-IN'

@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS meets (id TEXT PRIMARY KEY, host TEXT NOT NULL REFERE
 CREATE TABLE IF NOT EXISTS calls (id TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, meet TEXT, at INTEGER NOT NULL, json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS today (user TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL, said TEXT, short INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS spent (at INTEGER NOT NULL, who TEXT NOT NULL, call TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS wrote (at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS spent_at ON spent(at);
 CREATE INDEX IF NOT EXISTS workouts_user ON workouts(user, day); CREATE INDEX IF NOT EXISTS meets_day ON meets(day);`)
 
@@ -29,7 +30,7 @@ export const all = <T>(sql: string, ...v: Val[]) => db.prepare(sql).all(...v) as
 export const one = <T>(sql: string, ...v: Val[]) => db.prepare(sql).get(...v) as T | undefined
 export const run = (sql: string, ...v: Val[]) => db.prepare(sql).run(...v)
 export const id = (n = 12) => randomBytes(n).toString('base64url')
-export const sha = (s: string) => createHash('sha256').update(s).digest('hex')
+export const sha = (s: string | Uint8Array) => createHash('sha256').update(s).digest('hex')
 /** 'YYYY-MM-DD' for this moment where the user lives. */
 export const dayIn = (tz: string, at = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at)
 export type UserRow = { id: string; username: string; name: string; pass: string; tz: string; created: number; profile: string | null; look: string | null; settings: string | null }
