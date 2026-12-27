@@ -1,7 +1,9 @@
 // Does the voice work with your key? Run once after putting SARVAM_API_KEY in .env:
 //   node --no-warnings server/check-voice.ts
-// Speaks one short line, listens to it, asks what it meant and how sure that is, and translates a message. Costs a few paise.
-import { hear, MODELS, PRICE, SarvamError, speak, translate, understand, weigh } from './sarvam.ts'
+// Speaks one short line, listens to it, asks what it meant and how sure that is, translates a message, writes down some sets and reads a gym plan. Costs a rupee or two.
+import { readFileSync } from 'node:fs'
+import { checkSaid, checkWritten } from '../shared/sets.ts'
+import { hear, label, MODELS, PRICE, readPlan, SarvamError, speak, translate, understand, weigh, writeSets } from './sarvam.ts'
 import { clock, hhmm, mins, parseTime } from './times.ts'
 try { process.loadEnvFile('.env') } catch { /* no .env is fine if the key is set another way */ }
 
@@ -31,6 +33,13 @@ async function check() {
   console.log(`4. Being sure works. ${sure.took}. "${polite}" is ${Math.round(sure.x[0].dodging * 100)}% likely to be a dodge, "${real}" ${Math.round(sure.x[1].dodging * 100)}%.`)
   const note = 'ऑफिस में फँसा हूँ, साढ़े सात तक पहुँच जाऊँगा', there = await timed(`Translating (${MODELS.translate})`, () => translate(note, 'hi-IN', 'en-IN')); cost += note.length / 1000 * PRICE.translate
   console.log(`5. Translating works. ${there.took}. "${note}" became "${there.x}"`)
+  const talk = 'Bench press, sixty kilos, eight, eight, and seven.', sound = slower(await speak(talk, 'en-IN').audio); cost += talk.length / 1000 * PRICE.chars + (sound.length - 44) / 32000 / 60 * PRICE.dictate
+  const sets = await timed('Writing down sets (Dictate)', () => writeSets(sound, ['Barbell Bench Press'])), rows = checkSaid(sets.x.out, sets.x.heard, ['Barbell Bench Press'])
+  console.log(`6. Writing down sets works. ${sets.took}. "${sets.x.heard.split('\n')[0].trim()}" became ${rows?.map(r => `${r.kg ?? '?'} kg x ${r.reps}`).join(', ') || 'nothing it could be sure of'}.`)
+  const plan = await timed('Reading a plan (Document AI)', () => readPlan(new Uint8Array(readFileSync('web/public/sample-plan.jpg')), 'image/jpeg')), read = checkWritten(plan.x.out, plan.x.sure); cost += PRICE.page
+  console.log(`7. Reading a plan works. ${plan.took}. "${read.title}" has ${read.lifts.map(l => l.name).join(', ')}.`)
+  const spare = await timed(`The backup model (${MODELS.backup})`, () => label(MODELS.backup, 'haan, aa raha hoon', { question: Q, time: '19:00', now: '17:00' })); cost += 800 / 1e6 * PRICE.read + 60 / 1e6 * PRICE.write
+  console.log(`8. The backup model works. ${spare.took}. It took "haan, aa raha hoon" as: ${spare.x.intent}.`)
   return 0
 }
 /** Relay speaks at 24,000 samples a second and listens at 16,000, so this reads between the samples. */
