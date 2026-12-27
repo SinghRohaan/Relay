@@ -1,0 +1,22 @@
+# Puts Relay on the internet with Render's free plan. The "Deploy to Render" button in the README uses this file.
+# Free means it sleeps after 15 quiet minutes, takes about a minute to wake, and forgets its accounts when it sleeps.
+services:
+  - type: web
+    name: relay
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: NODE_VERSION
+        value: "24"
+      - key: BEHIND_PROXY
+        value: "1"
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
+      - key: SIGNUPS # new accounts from one address in ten minutes
+        value: "8"
