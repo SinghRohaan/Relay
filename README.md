@@ -4,6 +4,8 @@
 
 Relay is a social fitness app with a voice. It calls you in the app, in your language, and asks if you're training today. Then it calls your friends, passes on the times they can make, and settles on one that works. At the gym you say your sets instead of typing them, and when you finish, your friends hear that it's their turn.
 
+**[Open Relay: relay-gym.vercel.app](https://relay-gym.vercel.app)**. You see your first workout before it asks you to make an account.
+
 I'm building it for the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon), in the Hit the Gym track, and publishing it here one working piece at a time.
 
 ![A frame from a real call: Arjun left a message in Hindi, Rohaan hears it in English, and the panel between them shows what each Sarvam model did](docs/calls.png)
@@ -12,7 +14,7 @@ I'm building it for the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-e
 
 ## What works today
 
-1. **Sign up.** Pick a goal, get your BMI with the ranges used for Asian adults, and turn a photo into a small pixel version of you. The photo never leaves your browser.
+1. **Get your first workout.** Pick a goal, see your BMI with the ranges used for Asian adults, say what hurts, and turn a photo into a small pixel version of you. The photo never leaves your browser. Make an account only once you want to keep it all.
 2. **Add a friend** with a link.
 3. **Get a plan.** Relay builds one from your goal, your equipment and your past workouts, and leaves out what presses on a sore spot. Or photograph the plan your trainer wrote and train from that.
 4. **Say your sets.** "Bench press saath kilo, aath, aath, aakhri mein saat" becomes 60 kg × 8, 8, 7. You see it first and tap to log it.
@@ -64,7 +66,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5178 and make an account. To try a call on your own, open a second browser or a private window, make another account there, and send yourself the friend link. Without a key, calls work by tapping and typing.
+Open http://localhost:5178, answer the questions and make an account. To try a call on your own, open a second browser or a private window, make another account there, and send yourself the friend link. Without a key, calls work by tapping and typing.
 
 To give Relay its voice, get a key from the [Sarvam dashboard](https://indus.sarvam.ai/key-management) and add it:
 
@@ -91,9 +93,21 @@ The plan in `web/public/sample-plan.jpg` is one I made up for testing.
 
 ## Put it online
 
+The live app runs on [Vercel](https://vercel.com) with a [Turso](https://turso.tech) database, both on free plans in Mumbai. Accounts stay when a new version goes up. For your own copy:
+
+1. Make a Vercel project from this repository. `vercel.json` has the build settings.
+2. Add Turso from Vercel's marketplace and connect it to the project. It sets `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`.
+3. Add your `SARVAM_API_KEY` in the project's environment variables, then deploy.
+
+Without the Turso variables Relay uses a database file on the computer it runs on, which Vercel doesn't keep.
+
+Render works too:
+
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/SinghRohaan/Relay)
 
-This puts your own copy on Render's free plan and asks for your Sarvam key on the way. The free plan sleeps after 15 quiet minutes, takes about a minute to wake up, and forgets its accounts when it sleeps. Relay limits how much one person, one address and everyone together can use, but on the free plan the shared count starts over after a sleep too. Use a key whose credits you can afford to lose.
+This puts your own copy on Render's free plan and asks for your Sarvam key on the way. The free plan sleeps after 15 quiet minutes, takes about a minute to wake up, and forgets its accounts when it sleeps.
+
+On either one, Relay limits how much one person, one address and everyone together can use. On Render's free plan the shared count starts over after a sleep. Use a key whose credits you can afford to lose.
 
 ## The model listens. The code decides.
 
@@ -123,6 +137,8 @@ When Prism thinks a yes is a dodge, Relay asks once more. If the second answer i
 | `server/meets.ts` | A plan between friends: who was asked, who can make it, who rings when |
 | `server/lines.ts` | Relay's lines in ten languages |
 | `server/times.ts` | Spoken times in ten languages |
+| `server/db.ts`, `server/remote.ts` | The database: a file on your computer, or Turso online |
+| `tools/vercel.mjs` | Packs the app for Vercel |
 | `shared/pixel.ts` | The pixel person |
 | `web/` | The app |
 | `tests/` | Run them with `npm run check`. They use a stand-in for Sarvam, so they cost nothing |
@@ -134,5 +150,6 @@ When Prism thinks a yes is a dodge, Relay asks once more. If the second answer i
 - What you say and any plan you photograph go to Sarvam to be understood. Relay doesn't keep the sound or the photo, and what you said on a call is erased when the call ends.
 - Workouts you post are for your friends. Save one privately and only you see it.
 - If you leave a message for a friend, it's saved with that day's plan and only the friend who asked you sees it.
-- Everything else is in one database file in `data/` on the computer that runs Relay. Deleting your account removes your part of it.
+- What you answer before making an account stays in that browser tab until you make one.
+- Everything else is in one database: a file in `data/` on the computer that runs Relay, or Turso for the live app. Deleting your account removes your part of it.
 - Relay is an AI, and it tells the friends it calls. If you say you have chest pain, it stops and tells you to call 112.
