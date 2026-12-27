@@ -33,3 +33,31 @@ a.cta{text-decoration:none}
 .live .letter{margin:2px 12px 12px;padding:12px 14px;border-radius:16px;background:var(--tray)}
 .live .letter p{font-weight:500;line-height:1.4;overflow-wrap:anywhere}
 .live .letter small{display:block;margin-top:4px;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}
+/* Saying your sets */
+.saysets{margin-top:10px}
+.saysets .say-it{width:100%}
+.hearing{display:flex;align-items:center;gap:12px;min-height:56px;padding:6px 6px 6px 16px;border-radius:20px;background:rgba(255,255,255,.12)}
+.hearing .t{flex:1;min-width:0}.hearing .t strong,.hearing .t small{display:block}.hearing .t small{opacity:.8}
+.hearing .btn{flex:none;width:auto;height:44px;padding:0 18px;font-size:16px}.hearing .x{flex:none;width:44px;height:44px;display:grid;place-items:center;color:inherit}
+.bars{display:flex;align-items:center;gap:3px;height:28px;--l:0}
+.bars i{width:4px;height:calc(6px + var(--l)*22px);border-radius:2px;background:var(--mint);transition:height .08s linear}
+.bars i:nth-child(1),.bars i:nth-child(5){height:calc(5px + var(--l)*10px)}.bars i:nth-child(2),.bars i:nth-child(4){height:calc(6px + var(--l)*17px)}
+.bars.writing i,.bars.opening i{animation:bar 1s ease-in-out infinite alternate}.bars.writing i:nth-child(even){animation-delay:-.5s}
+@keyframes bar{to{height:20px}}
+.heard{padding:14px;border-radius:20px;background:rgba(255,255,255,.12)}
+.heard p{font-size:15px;line-height:1.4;opacity:.85;overflow-wrap:anywhere}
+.got{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.got .new{flex:1 0 100%;opacity:.85}.which{position:relative;flex:1 0 100%;display:flex;align-items:center}.which select{flex:1;min-width:0;min-height:44px;padding:0 28px 0 0;border:0;background:none;color:inherit;font:inherit;font-weight:600;font-size:17px;appearance:none;text-overflow:ellipsis}.which:after{content:"";position:absolute;right:8px;top:16px;width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);pointer-events:none}.which option{color:#111;background:#fff}
+.pair{display:inline-flex;align-items:center;gap:4px;padding:0 10px;min-height:44px;border-radius:14px;background:rgba(255,255,255,.14)}
+.pair input{width:44px;min-height:44px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:600;text-align:center;appearance:textfield}.pair input:last-child{width:32px}.pair input::placeholder{color:var(--mint)}.pair input::-webkit-inner-spin-button{appearance:none}
+.pair em{font-style:normal;opacity:.75}
+.heard>small{display:block;margin-top:10px}
+.heard .two{display:grid;grid-template-columns:1.3fr 1fr;gap:8px;margin-top:14px}
+.oops{margin-top:10px;font-size:15px;line-height:1.4}
+/* A photo of a plan */
+.planphoto{position:relative;overflow:hidden;border-radius:24px;background:var(--night);display:grid;place-items:center}
+.planphoto img{display:block;max-width:100%;max-height:320px;object-fit:contain}
+.planphoto span{position:absolute;left:12px;bottom:12px;padding:10px 16px;border-radius:18px;background:var(--night);color:#fff;font-weight:600}
+.planphoto.reading:after{content:"";position:absolute;inset:0;background:linear-gradient(transparent,rgba(160,240,200,.35),transparent);background-size:100% 40%;background-repeat:no-repeat;animation:scan 1.8s ease-in-out infinite alternate}
+@keyframes scan{from{background-position:0 -30%}to{background-position:0 130%}}
+label.cta:focus-within{outline:3px solid var(--green);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.planphoto.reading:after,.bars i{animation:none}}
