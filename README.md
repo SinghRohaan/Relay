@@ -2,7 +2,7 @@
 
 **Your friends trained. Your turn.**
 
-Relay is a social fitness app with a voice. It calls you in the app, in your language, and asks if you're training today. Then it calls your friends, passes on the times they can make, and settles on one that works.
+Relay is a social fitness app with a voice. It calls you in the app, in your language, and asks if you're training today. Then it calls your friends, passes on the times they can make, and settles on one that works. At the gym you say your sets instead of typing them, and when you finish, your friends hear that it's their turn.
 
 I'm building it for the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon), in the Hit the Gym track, and publishing it here one working piece at a time.
 
@@ -14,23 +14,46 @@ I'm building it for the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-e
 
 1. **Sign up.** Pick a goal, get your BMI with the ranges used for Asian adults, and turn a photo into a small pixel version of you. The photo never leaves your browser.
 2. **Add a friend** with a link.
-3. **Press Call me.** Relay talks with you, then rings your friends while they have Relay open. If someone needs another time, Relay rings you back and asks. No phone number is involved.
+3. **Get a plan.** Relay builds one from your goal, your equipment and your past workouts, and leaves out what presses on a sore spot. Or photograph the plan your trainer wrote and train from that.
+4. **Say your sets.** "Bench press saath kilo, aath, aath, aakhri mein saat" becomes 60 kg × 8, 8, 7. You see it first and tap to log it.
+5. **Post it.** Friends who haven't trained yet get told it's their turn. They can say yes, say no, like it or answer back.
+6. **Press Call me.** Relay talks with you, then rings your friends while they have Relay open. If someone needs another time, Relay rings you back and asks. No phone number is involved.
+
+![Saying sets in Hindi and English, a photo of a handwritten plan becoming a workout, and what a friend sees afterwards](docs/workouts.png)
 
 Rohaan speaks English and Arjun speaks Hindi, and neither has to switch. Arjun says "ऑफिस में फँसा हूँ, साढ़े सात तक पहुँच जाऊँगा". Rohaan hears "I am stuck in the office, I will reach by 7:30" and can read Arjun's own words under it, because a translation can miss something.
 
-## Five Sarvam models in one call
+## Eight Sarvam products, one job each
 
-| What happens | Sarvam model |
+On a call:
+
+| What happens | Sarvam product |
 |---|---|
 | Relay hears what you said, even when you switch languages halfway | Saaras (`saaras:v4`) |
 | Relay works out what you meant: yes, no, another time, alone, or something urgent like chest pain | `sarvam-105b` |
 | Relay checks if a yes is a real yes. "Haan haan, dekhte hain" has a yes in it and still means maybe | Prism (`sarvam-prism`) |
 | Relay passes your message to a friend who speaks another language | Mayura (`mayura:v1`) |
 | Relay answers out loud in your language | Bulbul (`bulbul:v4-flash`) |
+| If the 105B is busy or slow, an open model takes over so the call doesn't stall | Token Factory (`gemma4`) |
+
+At the gym:
+
+| What happens | Sarvam product |
+|---|---|
+| Your spoken sets become rows with an exercise, a weight and reps | Dictate |
+| A photo of a written plan becomes a workout | Document AI |
 
 The 105B and Prism read your reply at the same time, so the second opinion adds no waiting.
 
-Languages: English, Hindi, Tamil, Telugu, Kannada, Malayalam, Marathi, Bengali, Gujarati and Punjabi.
+Languages on calls: English, Hindi, Tamil, Telugu, Kannada, Malayalam, Marathi, Bengali, Gujarati and Punjabi. I've tried spoken sets in English, Hindi and a mix of the two.
+
+## A number you didn't say never gets logged
+
+Dictate hears you and writes the sets down in one go. Relay then looks for every weight and every rep in the words it heard. If one isn't there, nothing is logged and Relay asks you to say it again.
+
+Plain code handles the rest, with no model involved: it matches "bench" to the bench press in your workout, turns pounds into kilos, and works out what "same weight, eight reps" refers to. If it doesn't know a lift, it says so and you pick one.
+
+A photographed plan works the same way. Anything the plan doesn't say stays blank, and lines that were hard to read are marked. Document AI sometimes skips a line without numbers, such as "push-ups till failure", so check the list before you start.
 
 ## Try it
 
@@ -48,17 +71,29 @@ To give Relay its voice, get a key from the [Sarvam dashboard](https://indus.sar
 - **Windows:** run `npm run key`. A small window hides the key as you paste it.
 - **Mac and Linux:** copy `.env.example` to `.env` and put the key after `SARVAM_API_KEY=`.
 
-Then run `npm run check-voice` to try all five models once. My run on 26 December:
+Then run `npm run check-voice` to try all eight products once. My run on 27 December:
 
 ```
 Checking Relay's voice with Sarvam.
-1. Speaking works. 0.7 s for 3.3 seconds of sound.
+1. Speaking works. 1.0 s for 3.8 seconds of sound.
 2. Listening works. 0.4 s. It heard: "7:30 works for me. I am stuck till then."
-3. Understanding works. 0.3 s. It took that as: time, 7:30.
-4. Being sure works. 0.1 s. "haan haan, dekhte hain" is 95% likely to be a dodge, "haan, aa raha hoon" 3%.
+3. Understanding works. 0.2 s. It took that as: time, 7:30.
+4. Being sure works. 0.2 s. "haan haan, dekhte hain" is 95% likely to be a dodge, "haan, aa raha hoon" 3%.
 5. Translating works. 0.7 s. "ऑफिस में फँसा हूँ, साढ़े सात तक पहुँच जाऊँगा" became "I am stuck in the office, I will reach by 7:30"
-This cost roughly 0.21 rupees. Voice is ready.
+6. Writing down sets works. 1.0 s. "Bench press 60 kilos, 8, 8 and 7." became 60 kg x 8, 60 kg x 8, 60 kg x 7.
+7. Reading a plan works. 3.4 s. "Push day" has Barbell Bench Press, Incline DB press, Dumbbell Shoulder Press, Side Lateral Raise, Triceps Pushdown.
+8. The backup model works. 0.3 s. It took "haan, aa raha hoon" as: yes.
+
+This cost roughly 1.36 rupees. Voice is ready.
 ```
+
+The plan in `web/public/sample-plan.jpg` is one I made up for testing.
+
+## Put it online
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/SinghRohaan/Relay)
+
+This puts your own copy on Render's free plan and asks for your Sarvam key on the way. The free plan sleeps after 15 quiet minutes, takes about a minute to wake up, and forgets its accounts when it sleeps. Relay limits how much one person, one address and everyone together can use, but on the free plan the shared count starts over after a sleep too. Use a key whose credits you can afford to lose.
 
 ## The model listens. The code decides.
 
@@ -72,7 +107,7 @@ When Prism thinks a yes is a dodge, Relay asks once more. If the second answer i
 
 - [x] **25 Dec:** Relay's voice, spoken times and the pixel person
 - [x] **26 Dec:** sign up, friends, and the calls
-- [ ] **27 Dec:** a live link, workouts you can log by voice or from a photo of your gym plan, and nudges when a friend trained
+- [x] **27 Dec:** workouts you can log by voice or from a photo of your gym plan, a feed, and nudges when a friend trained
 - [ ] **28 Dec:** your pixel person on your desktop
 - [ ] **29 Dec:** polish and the full demo
 
@@ -81,6 +116,9 @@ When Prism thinks a yes is a dodge, Relay asks once more. If the second answer i
 | | |
 |---|---|
 | `server/sarvam.ts` | Every Sarvam call, with time limits, one retry and checks on each answer |
+| `shared/sets.ts` | From spoken or written words to sets, and the check that refuses numbers nobody said |
+| `server/log.ts` | Recordings and plan photos on their way to Sarvam, with daily limits |
+| `server/social.ts` | Workouts, likes, comments, and who gets told to train |
 | `server/calls.ts` | What Relay says next in a call |
 | `server/meets.ts` | A plan between friends: who was asked, who can make it, who rings when |
 | `server/lines.ts` | Relay's lines in ten languages |
@@ -93,7 +131,8 @@ When Prism thinks a yes is a dodge, Relay asks once more. If the second answer i
 
 - Your key stays in `.env`, which is never committed.
 - Your weight, BMI, goal and pain are shown only to you.
-- What you say goes to Sarvam to be understood. Relay doesn't keep the sound, and what you said on a call is erased when the call ends.
+- What you say and any plan you photograph go to Sarvam to be understood. Relay doesn't keep the sound or the photo, and what you said on a call is erased when the call ends.
+- Workouts you post are for your friends. Save one privately and only you see it.
 - If you leave a message for a friend, it's saved with that day's plan and only the friend who asked you sees it.
 - Everything else is in one database file in `data/` on the computer that runs Relay. Deleting your account removes your part of it.
 - Relay is an AI, and it tells the friends it calls. If you say you have chest pain, it stops and tells you to call 112.
