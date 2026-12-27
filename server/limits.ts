@@ -1,15 +1,15 @@
-// Counting tries, so nobody can guess or ask without end. Kept in memory: a restart forgets.
+// Counting tries, so nobody can guess or ask without end. Names and addresses are only kept as a hash, and only for ten minutes.
 import type { Context } from 'hono'
+import { one, run, sha } from './db.ts'
 
-const WINDOW = 10 * 60000, tries = new Map<string, { n: number; till: number }>()
+const WINDOW = 10 * 60000
 /** True once `key` has been used more than `max` times in ten minutes. */
 export function tooMany(key: string, max: number, now = Date.now()) {
-  if (tries.size > 5000) for (const [k, v] of tries) if (now > v.till) tries.delete(k)
-  const t = tries.get(key)
-  if (!t || now > t.till) { tries.set(key, { n: 1, till: now + WINDOW }); return false }
-  return ++t.n > max
+  const { n } = one<{ n: number }>('INSERT INTO tries VALUES (?1, 1, ?2) ON CONFLICT(id) DO UPDATE SET n = CASE WHEN till < ?3 THEN 1 ELSE n + 1 END, till = CASE WHEN till < ?3 THEN ?2 ELSE till END RETURNING n', sha(key), now + WINDOW, now)!
+  if (n === 1) run('DELETE FROM tries WHERE till < ?', now)
+  return n > max
 }
-export const forget = (key: string) => tries.delete(key)
+export const forget = (key: string) => { run('DELETE FROM tries WHERE id = ?', sha(key)) }
 /** The address a request really came from. Only a proxy on this computer, or one we were told is in front (BEHIND_PROXY=1), may name another. A host that puts the address in a header of its own is named in CLIENT_IP_HEADER. */
 export function from(c: Context) {
   const ip = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress ?? 'local'

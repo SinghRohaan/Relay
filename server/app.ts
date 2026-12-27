@@ -1,6 +1,5 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
-import { serveStatic } from '@hono/node-server/serve-static'
 import { auth, type Env } from './auth.ts'
 import { account } from './account.ts'
 import { social } from './social.ts'
@@ -18,5 +17,3 @@ app.get('/api/health', c => c.json({ ok: true, voice: !!process.env.SARVAM_API_K
 for (const r of [auth, account, social, meets, log]) app.route('/api', r)
 app.all('/api/*', c => c.json({ error: 'Not found.' }, 404))
 app.onError((e, c) => { console.error(c.req.method, c.req.path, e); return c.json({ error: 'Something went wrong. Try again.' }, 500) })
-app.use('/*', serveStatic({ root: './dist' }))
-app.get('/*', serveStatic({ path: './dist/index.html' }))

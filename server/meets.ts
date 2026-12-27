@@ -8,7 +8,7 @@ import { Hono, type Context } from 'hono'
 import type { Answer, Meet, Ring, Today } from '../shared/api.ts'
 import { signedIn, type Env } from './auth.ts'
 import { mountCalls } from './calls.ts'
-import { all, dayIn, id, one, run, setToday, todayOf, user, type UserRow } from './db.ts'
+import { all, atomic, dayIn, id, one, rewrite, run, setToday, todayOf, user, type UserRow } from './db.ts'
 import { line } from './lines.ts'
 import { areFriends, friendIds, settingsOf } from './social.ts'
 import { clock, hhmm, isTime, mins, nowIn } from './times.ts'
@@ -130,23 +130,26 @@ export function decide(m: Plan, choice: string, time: string | null, now: Now): 
 // ---- keeping them ----
 type Row = { id: string; host: string; day: string; at: number; json: string }
 const nowFor = (u: UserRow, at = Date.now()): Now => ({ at, min: nowIn(u.tz, at) })
-const save = (m: Plan) => run('INSERT INTO meets VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET json = excluded.json', m.id, m.host, m.day, m.at, JSON.stringify(m))
+const stored = new WeakMap<Plan, string>()
+const save = (m: Plan) => { const json = JSON.stringify(m); run('INSERT INTO meets VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET json = excluded.json', m.id, m.host, m.day, m.at, json); stored.set(m, json) }
+/** Saves only if nobody changed the plan since it was read. For small updates made while looking, outside `atomic`. */
+const swap = (m: Plan) => { const json = JSON.stringify(m), ok = run('UPDATE meets SET json = ? WHERE id = ? AND json = ?', json, m.id, stored.get(m) ?? '').changes > 0; if (ok) stored.set(m, json); return ok }
 /** Reads a plan and brings it up to date. People who left, or aren't friends anymore, are out. */
 function open(r: Row, at = Date.now()): Plan | null {
   const host = user(r.host); if (!host) return null
   const m = JSON.parse(r.json) as Plan
   for (const p of m.people) if (p.answer !== 'out' && !areFriends(m.host, p.id)) { p.answer = 'out'; p.time = null; p.ok = [] }
   if (m.status === 'deal' && m.people.every(p => p.answer !== 'yes')) alone(m)
-  tick(m, nowFor(host, at), dayIn(host.tz, at)); if (JSON.stringify(m) !== r.json) save(m)
-  return m
+  tick(m, nowFor(host, at), dayIn(host.tz, at)); stored.set(m, r.json); if (JSON.stringify(m) === r.json || swap(m)) return m
+  const newer = one<Row>('SELECT * FROM meets WHERE id = ?', r.id); return newer ? open(newer, at) : null // someone answered just now, so look again
 }
 export const load = (mid: string, at?: number) => { const r = one<Row>('SELECT * FROM meets WHERE id = ?', mid); return r ? open(r, at) : null }
-/** Reads, changes and saves in one go. SQLite calls don't wait, so nothing can slip in between. */
-export function change(mid: string, f: (m: Plan, now: Now) => string | null, at = Date.now()): { meet: Plan } | { error: string } {
+/** Reads, changes and saves in one go, so nothing can slip in between. */
+export function change(mid: string, f: (m: Plan, now: Now) => string | null, at = Date.now()): { meet: Plan } | { error: string } { return atomic(() => {
   const m = load(mid, at), host = m && user(m.host); if (!m || !host) return { error: "That plan isn't here anymore." }
   const error = f(m, nowFor(host, at)); if (error) return { error }
   save(m); return { meet: m }
-}
+}) }
 const mineOn = (uid: string, day: string, at?: number) => all<Row>("SELECT * FROM meets m WHERE day = ? AND (host = ? OR EXISTS (SELECT 1 FROM json_each(m.json, '$.people') p WHERE json_extract(p.value, '$.id') = ?)) ORDER BY at DESC", day, uid, uid)
   .flatMap(r => open(r, at) ?? []).filter(m => m.host === uid || areFriends(m.host, uid))
 /** What one person may see of a plan. Messages are for the host, so nobody else gets them. */
@@ -155,7 +158,7 @@ export function view(m: Plan, uid?: string): Meet {
   return { id: m.id, host: m.host, hostName: user(m.host)?.name ?? '', title: m.title, day: m.day, time: m.time, status: m.status, people, short: m.short, at: m.at, closed: m.closed, ask: m.ask?.time ?? null }
 }
 /** Starts a plan for today. Returns a sentence when it can't. */
-export function start(host: UserRow, x: { friends: string[]; from: string; to: string; title: string; short?: boolean }, at = Date.now()): Plan | string {
+export function start(host: UserRow, x: { friends: string[]; from: string; to: string; title: string; short?: boolean }, at = Date.now()): Plan | string { return atomic(() => {
   const now = nowFor(host, at), day = dayIn(host.tz, at), had = mineOn(host.id, day, at).filter(m => m.host === host.id && m.status !== 'off')
   if (mins(x.to) <= now.min) return 'That time has already gone today.'
   if (had.some(m => (m.status === 'open' || m.status === 'deal') && !m.closed)) return 'You already have a plan for today. Call it off first.'
@@ -164,15 +167,15 @@ export function start(host: UserRow, x: { friends: string[]; from: string; to: s
   const m = plan({ id: id(), host: host.id, day, title: x.title, from, to: x.to, friends: x.friends, short: x.short }, now)
   for (const p of m.people) if (todayOf(user(p.id)!, at).said === 'out') p.answer = 'out' // they already said not today, so nobody asks them again
   settle(m, now); setToday(host, { said: 'in', short: !!x.short }, at); save(m); return m
-}
+}) }
 /** "Really not today", tapped, typed or said on a call: Relay goes quiet, you leave every plan of today, and your own is called off. Friends see it at once. */
-export function notToday(u: UserRow, at = Date.now()) {
+export function notToday(u: UserRow, at = Date.now()) { atomic(() => {
   setToday(u, { said: 'out' }, at)
   for (const m of mineOn(u.id, dayIn(u.tz, at), at)) {
     if (m.status === 'off' || (m.closed && !(m.host === u.id && m.status === 'alone'))) continue // what has started stays as it was
     const now = nowFor(user(m.host)!, at); if (m.host === u.id) decide(m, 'cancel', null, now); else reply(m, u.id, 'out', null, now); save(m)
   }
-}
+}) }
 /** Before an account goes: friends who had said yes keep the session as a plan of their own. */
 export function handOver(u: UserRow, at = Date.now()) {
   for (const m of mineOn(u.id, dayIn(u.tz, at), at)) {
@@ -183,13 +186,14 @@ export function handOver(u: UserRow, at = Date.now()) {
 
 /** After an account is gone: takes them, and anything they said, out of their friends' plans and calls. */
 export function forget(uid: string) {
+  const left: { id: string; json: string }[] = []
   for (const r of all<Row>("SELECT * FROM meets m WHERE EXISTS (SELECT 1 FROM json_each(m.json, '$.people') p WHERE json_extract(p.value, '$.id') = ?)", uid)) {
-    const m = JSON.parse(r.json) as Plan; m.people = m.people.filter(p => p.id !== uid); if (m.ask?.who === uid) m.ask = null; save(m)
-    wipe('SELECT id, json FROM calls WHERE meet = ?', r.id)
+    const m = JSON.parse(r.json) as Plan; m.people = m.people.filter(p => p.id !== uid); if (m.ask?.who === uid) m.ask = null; left.push({ id: m.id, json: JSON.stringify(m) })
   }
-  wipe('SELECT id, json FROM calls WHERE meet IS NOT NULL AND meet NOT IN (SELECT id FROM meets)') // calls about plans that went with the account
+  rewrite('meets', left)
+  const calls = all<{ id: string; json: string }>('SELECT id, json FROM calls WHERE meet IN (SELECT value FROM json_each(?)) OR (meet IS NOT NULL AND meet NOT IN (SELECT id FROM meets))', JSON.stringify(left.map(m => m.id)))
+  rewrite('calls', calls.flatMap(c => { const x = JSON.parse(c.json); return x.last ? [{ id: c.id, json: JSON.stringify({ ...x, q: '', last: { ...x.last, text: '', en: null, meet: null } }) }] : [] })) // calls about plans that went with the account
 }
-function wipe(which: string, ...x: string[]) { for (const c of all<{ id: string; json: string }>(which, ...x)) { const x = JSON.parse(c.json); if (x.last) run('UPDATE calls SET json = ? WHERE id = ?', JSON.stringify({ ...x, q: '', last: { ...x.last, text: '', en: null, meet: null } }), c.id) } }
 
 /** The plan to show someone today, theirs or a friend's. */
 export function todaysMeet(uid: string, day: string, at = Date.now()): Meet | null {
@@ -211,12 +215,12 @@ export function ringFor(uid: string, at = Date.now()): Ring | null {
     if (m.host === uid) {
       const b = m.ask ?? m.tell; if (!b || b.done) continue
       if (m.ask && !b.rung && leavingNote(m.ask.who, m.id, at)) continue // they are still saying something for you
-      if (!b.rung) { b.rung = at; save(m) }
+      if (!b.rung) { b.rung = at; if (!swap(m)) return ringFor(uid, at) }
       const who = m.ask ? user(m.ask.who)?.name ?? '' : ''
       return { kind: 'counter', meet: m.id, from: who || 'Relay', line: m.ask ? line('counter', 'en-IN', { who, t: m.ask.time }) : 'Nobody can make it today.', at: b.rung }
     }
     const p = m.people.find(x => x.id === uid)!, host = user(m.host)!.name
-    if ((p.answer === 'asking' || p.answer === 'noanswer') && !p.rung) { p.answer = 'ringing'; p.rung = at; save(m) }
+    if ((p.answer === 'asking' || p.answer === 'noanswer') && !p.rung) { p.answer = 'ringing'; p.rung = at; if (!swap(m)) return ringFor(uid, at) }
     if (p.answer === 'ringing') return { kind: 'invite', meet: m.id, from: host, line: `${host} is training at ${clock(m.time)}. Are you coming?`, at: p.rung! }
   }
   return set.push === 'call' ? checkin(me, day, at) : null
@@ -224,25 +228,29 @@ export function ringFor(uid: string, at = Date.now()): Ring | null {
 /** Relay's own call: once a day, in waking hours, when a friend trained and you haven't trained, answered or planned anything. */
 function checkin(me: UserRow, day: string, at: number): Ring | null {
   const now = nowIn(me.tz, at), ring = (who: string, t: number): Ring => ({ kind: 'checkin', meet: null, from: 'Relay', line: `${who} already trained today. Are you going?`, at: t })
-  const had = all<{ id: string; at: number; json: string }>("SELECT id, at, json FROM calls WHERE user = ? AND at > ? AND json LIKE '%\"kind\":\"checkin\"%' ORDER BY at DESC", me.id, at - 2 * 86400000).filter(c => dayIn(me.tz, c.at) === day)
-  if (had.length) { const c = JSON.parse(had[0].json) as Checkin & { who?: string }; return c.state === 'ringing' && at - had[0].at < RING ? ring(user(c.who ?? '')?.name ?? 'A friend', had[0].at) : null }
+  const rung = () => all<{ id: string; at: number; json: string }>("SELECT id, at, json FROM calls WHERE user = ? AND at > ? AND json LIKE '%\"kind\":\"checkin\"%' ORDER BY at DESC", me.id, at - 2 * 86400000).filter(c => dayIn(me.tz, c.at) === day)
+  const same = (had: ReturnType<typeof rung>) => { const c = JSON.parse(had[0].json) as Checkin & { who?: string }; return c.state === 'ringing' && at - had[0].at < RING ? ring(user(c.who ?? '')?.name ?? 'A friend', had[0].at) : null }
+  const had = rung(); if (had.length) return same(had)
   if (now < 7 * 60 || now > 21 * 60 + 30 || todayOf(me, at).said || one('SELECT 1 FROM workouts WHERE user = ? AND day = ?', me.id, day)) return null
   const done = all<{ user: string; at: number }>('SELECT user, MAX(at) at FROM workouts WHERE shared = 1 AND at > ? AND at <= ? AND user IN (SELECT value FROM json_each(?)) GROUP BY user ORDER BY at DESC', at - 86400000, at - REACH, JSON.stringify(friendIds(me.id)))
     .find(w => { const u = user(w.user); return u && dayIn(me.tz, w.at) === day && settingsOf(u).tellFriends })
   if (!done) return null
   if (one('SELECT 1 FROM nudges WHERE target = ? AND sender = ? AND seen = 1 AND at >= ?', me.id, done.user, done.at) || mineOn(me.id, day, at).some(m => m.status !== 'off' && (m.host === me.id || m.people.some(p => p.id === me.id && (p.answer === 'yes' || p.answer === 'counter'))))) return null
-  run('INSERT INTO calls VALUES (?,?,?,?,?)', id(), me.id, null, at, JSON.stringify({ kind: 'checkin', day, state: 'ringing', seen: at, who: done.user }))
-  return ring(user(done.user)!.name, at)
+  return atomic(() => {
+    const now = rung(); if (now.length) return same(now) // another tab or device got here first
+    run('INSERT INTO calls VALUES (?,?,?,?,?)', id(), me.id, null, at, JSON.stringify({ kind: 'checkin', day, state: 'ringing', seen: at, who: done.user }))
+    return ring(user(done.user)!.name, at)
+  })
 }
 /** Declining stops the ring and nothing else. An invitation can still be answered from the plan. */
-export function declineRing(uid: string, at = Date.now()) {
+export function declineRing(uid: string, at = Date.now()) { atomic(() => {
   const me = user(uid); if (!me) return
   for (const m of mineOn(uid, dayIn(me.tz, at), at)) {
     const p = m.people.find(x => x.id === uid), b = m.ask ?? m.tell
     if (p?.answer === 'ringing') { p.answer = 'noanswer'; settle(m, nowFor(user(m.host)!, at)); save(m) } else if (m.host === uid && b?.rung && !b.done) { b.done = true; save(m) }
   }
   for (const c of all<{ id: string; json: string }>("SELECT id, json FROM calls WHERE user = ? AND json LIKE '%\"state\":\"ringing\"%'", uid)) run('UPDATE calls SET json = ? WHERE id = ?', JSON.stringify({ ...JSON.parse(c.json), state: 'over' }), c.id)
-}
+}) }
 
 // ---- routes ----
 export const meets = new Hono<Env>()

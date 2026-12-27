@@ -5,7 +5,7 @@ import { crc32, inflateSync } from 'node:zlib'
 import { SETTINGS, type Look, type Settings } from '../shared/api.ts'
 import { checkProfile } from '../shared/body.ts'
 import { auth, signedIn, type Env } from './auth.ts'
-import { run } from './db.ts'
+import { atomic, run, user } from './db.ts'
 import { forget, handOver } from './meets.ts'
 
 const read = async (c: Context) => { const b = await c.req.json().catch(() => null); return (b && typeof b === 'object' ? b : {}) as Record<string, unknown> }
@@ -55,13 +55,12 @@ account.patch('/settings', signedIn, async c => {
   const b = await read(c), keys = Object.keys(b), u = c.get('user')
   if (!keys.length) return c.json({ error: 'Nothing to change.' }, 400)
   for (const k of keys) if (!Object.hasOwn(CHOICES, k) || !(CHOICES[k as keyof Settings] as readonly unknown[]).includes(b[k])) return c.json({ error: "Relay doesn't know that setting.", field: k }, 400)
-  const s: Settings = { ...SETTINGS, ...JSON.parse(u.settings ?? '{}'), ...b }
-  run('UPDATE users SET settings = ? WHERE id = ?', JSON.stringify(s), u.id); return c.json({ ok: true })
+  atomic(() => { const s: Settings = { ...SETTINGS, ...JSON.parse(user(u.id)?.settings ?? '{}'), ...b }; run('UPDATE users SET settings = ? WHERE id = ?', JSON.stringify(s), u.id) }); return c.json({ ok: true })
 })
 account.delete('/me', signedIn, async c => {
   // Signing in again checks the password, and guesses here count towards the same limit.
   const u = c.get('user'), r = await auth.request('/login', { method: 'POST', body: JSON.stringify({ username: u.username, password: (await read(c)).password }), headers: { 'x-forwarded-for': c.req.header('x-forwarded-for') ?? '' } }, c.env)
   if (r.status === 429) return c.json(await r.json(), 429)
   if (!r.ok) return c.json({ error: "That isn't your password.", field: 'password' }, 403)
-  handOver(u); run('DELETE FROM users WHERE id = ?', u.id); forget(u.id); deleteCookie(c, 'relay', { path: '/' }); return c.json({ ok: true })
+  atomic(() => { handOver(u); run('DELETE FROM users WHERE id = ?', u.id); forget(u.id) }); deleteCookie(c, 'relay', { path: '/' }); return c.json({ ok: true })
 })

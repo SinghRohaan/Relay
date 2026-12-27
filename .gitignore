@@ -5,3 +5,6 @@ release
 .stage
 .env
 *.log
+.vercel
+.env.*
+!.env.example

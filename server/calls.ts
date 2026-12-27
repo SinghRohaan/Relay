@@ -6,10 +6,11 @@
 // GET  /calls/:id/audio?n=   the spoken line of that turn, as WAV
 // POST /calls/:id/end    POST /ring/decline
 import type { Context, Hono } from 'hono'
+import { waitUntil } from '@vercel/functions'
 import type { Lang, Meet, Profile, Settings, Workout } from '../shared/api.ts'
 import { makePlan } from '../shared/plan.ts'
 import { signedIn, type Env } from './auth.ts'
-import { all, dayIn, id, one, run, setToday, sha, user, type UserRow } from './db.ts'
+import { all, atomic, dayIn, hold, id, letGo, one, run, setToday, sha, user, type UserRow } from './db.ts'
 import { line, type Fill, type LineKey } from './lines.ts'
 import { change, decide, declineRing, load, notToday, reply, settle, start, todaysMeet, view, type Now, type Plan } from './meets.ts'
 import { hasKey, hear, SarvamError, speak, translate, understand, weigh, weighNote, type Meaning } from './sarvam.ts'
@@ -247,7 +248,7 @@ function render(cid: string, c: Call, s: Say, r: Room, voice: boolean, you: Turn
   } else { c.state = 'over'; release(c, r) }
   const lead = ack && ACKS.includes(s.key) && (c.lang === 'en-IN' ? /^[\x20-\x7e]+$/ : /[^\x00-\u02ff]/).test(ack) ? ack + (/[।]/.test(words) ? '। ' : '. ') : '', text = lead + words
   const t: Turn = { call: cid, n: ++c.n, you, text, en: text === en || c.lang === 'en-IN' ? null : en, lang: c.lang, choices: s.over ? [] : s.choices ?? c.last?.choices ?? [], voice, listen: !s.over && s.listen !== false, over: !!s.over, danger: s.key === 'safety', note, meet: c.meet ? viewOf(c.meet, r.at, r.me.id) : null }
-  c.last = t; c.seen = r.at; if (voice) { spend(r.me.id, cid); speak(text, c.lang) }
+  c.last = t; c.seen = r.at; if (voice) { spend(r.me.id, cid); waitUntil(speak(text, c.lang).audio.catch(() => {})) } // the page asks for the sound next. Vercel would otherwise pause as soon as it has answered
   return t
 }
 const viewOf = (mid: string, at: number, uid: string) => { const m = load(mid, at); return m ? view(m, uid) : null }
@@ -277,8 +278,6 @@ async function pass(c: Call, x: { text: string; from: Lang | null }, voice: bool
   const host = user(load(c.meet!)?.host ?? ''), to = host && profile(host)?.lang || 'en-IN'
   const text = voice ? await translate(x.text, x.from, to).catch(() => x.text) : x.text; return { text, said: text === x.text ? null : x.text }
 }
-const busy = new Set<string>()
-
 function close(cid: string, c: Call, me: UserRow) { if (c.state !== 'over') { const at = Date.now(); c.state = 'over'; c.seen = at; saveCall(cid, c); release(c, { me, at }) } }
 
 /** Adds the call routes to the same app as the plans. A function, so the two files can use each other in any order. */
@@ -290,23 +289,26 @@ export function mountCalls(app: Hono<Env>) {
     if (kind !== 'checkin' && kind !== 'invite' && kind !== 'counter') return c.json({ error: 'That kind of call does not exist.' }, 400)
     const m = mid ? load(mid, at) : null
     if (kind !== 'checkin' && !(m && (kind === 'counter' ? m.host === me.id : m.people.some(p => p.id === me.id) && areFriends(m.host, me.id)))) return c.json({ error: "That plan isn't here anymore." }, 404)
+    return atomic(() => {
     for (const old of all<Row>("SELECT * FROM calls WHERE user = ? AND json_extract(json, '$.state') IN ('live', 'ringing')", me.id)) { const o = JSON.parse(old.json) as Call; if (o.state === 'live') close(old.id, o, me); else run('UPDATE calls SET json = ? WHERE id = ?', JSON.stringify({ ...o, state: 'over' }), old.id) }
     const r = room(me, at), { voice, note } = allowed(me.id, true), cid = id(), p = profile(me)
     const call: Call = { kind, day: dayIn(me.tz, at), state: 'live', seen: at, n: 0, misses: 0, lang: p?.lang ?? 'en-IN', stage: 'today', back: 'when', near: slots(r)[0]?.id.slice(2) ?? '19:00', pick: null, short: false, meet: kind === 'checkin' ? null : mid, q: '', last: null, names: r.friends.map(f => f.name) }
     run('INSERT INTO calls VALUES (?,?,?,?,?)', cid, me.id, call.meet, at, JSON.stringify(call))
     const t = render(cid, call, opening(call, r), r, voice, null, '', note); saveCall(cid, call); return c.json(t)
+    })
   })
 
   app.post('/calls/:id/turn', signedIn, async c => {
     const me = c.get('user'), cid = c.req.param('id') ?? ''
     const form = /^multipart\//.test(c.req.header('content-type') ?? ''), b = await (form ? c.req.parseBody() : c.req.json()).catch(() => null) as Record<string, unknown> | null, n = Number(b?.n)
-    const had = find(cid, me.id); if (!had) return lost(c) // read last, so nothing can change between here and `busy`
-    if (had.c.last && n === had.c.n - 1) return c.json(had.c.last) // the answer got lost on the way, so send it again
-    if (had.c.state !== 'live') return lost(c)
-    if (!b || n !== had.c.n) return c.json({ error: 'That came too late. Try again.' }, 409)
-    if (busy.has(cid)) return c.json({ error: 'One moment, still working on the last answer.' }, 409)
-    busy.add(cid)
+    const first = find(cid, me.id); if (!first) return lost(c)
+    if (first.c.last && n === first.c.n - 1) return c.json(first.c.last) // the answer got lost on the way, so send it again
+    if (first.c.state !== 'live') return lost(c)
+    if (!b || n !== first.c.n) return c.json({ error: 'That came too late. Try again.' }, 409)
+    const held = hold('call:' + cid); if (!held) return c.json({ error: 'One moment, still working on the last answer.' }, 409)
     try {
+      const had = find(cid, me.id); if (had?.c.state !== 'live') return lost(c) // read again now that it's ours
+      if (n !== had.c.n) return had.c.last && n === had.c.n - 1 ? c.json(had.c.last) : c.json({ error: 'That came too late. Try again.' }, 409)
       let mv: Move, you: Turn['you'] = null, ack = '', left: { text: string; from: Lang | null } | null = null, { voice, note } = allowed(me.id, false)
       const call = had.c, r0 = room(me), list = call.stage === 'ask' ? r0.friends.slice(0, 5) : [], said = typeof b.text === 'string' ? b.text.trim().slice(0, 200) : ''
       if (typeof b.choice === 'string') {
@@ -319,7 +321,7 @@ export function mountCalls(app: Hono<Env>) {
         if (form) {
           const f = b.audio, bytes = f instanceof File ? new Uint8Array(await f.arrayBuffer()) : new Uint8Array(), secs = wavSeconds(bytes)
           if (!secs || secs > LONGEST) return c.json({ error: "That recording can't be used. Tap an answer instead." }, 400)
-          if (!voice) { const t: Turn = { ...call.last!, voice, note, listen: false }; call.last = t; saveCall(cid, call); return c.json({ ...t }) }
+          if (!voice) return atomic(() => { if (find(cid, me.id)?.c.state !== 'live') return lost(c); const t: Turn = { ...call.last!, voice, note, listen: false }; call.last = t; saveCall(cid, call); return c.json({ ...t }) })
           spend(me.id, cid); text = ''
           try {
             const h = await hear(bytes, ['Relay', ...call.names]); text = h.text; spoke = h.lang
@@ -331,8 +333,11 @@ export function mountCalls(app: Hono<Env>) {
           else [meaning, sure] = await Promise.all([understand(text, { question: call.q, time: call.near, now: hhmm(r0.now.min) }).catch(() => null), weigh(text, call.q).catch(() => null)])
         }
         if (trouble) {
-          const off = TROUBLE[trouble.kind], now = find(cid, me.id); if (now?.c.state !== 'live') return lost(c)
+          const off = TROUBLE[trouble.kind]
+          return atomic(() => {
+          if (find(cid, me.id)?.c.state !== 'live') return lost(c)
           const t: Turn = { ...call.last!, n: ++call.n, you: null, voice: !off, listen: !off, note: off ?? "That didn't come through. Say it again, or tap an answer." }; call.last = t; call.seen = Date.now(); saveCall(cid, call); return c.json(t)
+          })
         }
         if (text && call.stage === 'note') { // whatever they say here is for their friend, unless it is only "no"
           mv = DANGER.test(text) || (sure?.danger ?? 0) >= DANGEROUS ? { act: 'danger' } : { act: 'no' }
@@ -344,22 +349,24 @@ export function mountCalls(app: Hono<Env>) {
         you = text ? { text, en: meaning?.en && meaning.lang !== 'en-IN' && meaning.en.toLowerCase() !== text.toLowerCase() ? meaning.en : null } : null; ack = meaning && !echoes(meaning.ack, text) ? meaning.ack : ''
       }
       const letter = left && await pass(call, left, voice)
+      return atomic(() => {
       if (find(cid, me.id)?.c.state !== 'live') return lost(c) // hung up while we were thinking
       if (letter) change(call.meet!, m => { const p = m.people.find(x => x.id === me.id); if (!p || p.answer === 'out') return 'gone'; p.note = letter; return null })
       const r = room(me)
       if (call.kind === 'invite' && call.meet) change(call.meet, m => { const p = m.people.find(x => x.id === me.id); if (p?.answer !== 'talking' && p?.answer !== 'noanswer') return 'fine'; p.answer = 'talking'; p.rung = r.at; return null }, r.at)
       const say = call.n >= TURNS ? { key: 'bye' as const, over: true } : letter ? { key: 'passed' as const, over: true } : step(call, mv, r)
       const t = render(cid, call, say, r, voice, you, ack, note); saveCall(cid, call); return c.json(t)
-    } finally { busy.delete(cid) }
+      })
+    } finally { letGo('call:' + cid, held) }
   })
 
   app.get('/calls/:id/audio', signedIn, async c => {
     const had = find(c.req.param('id') ?? '', c.get('user').id), t = had?.c.last
     if (!t?.voice || t.n !== Number(c.req.query('n'))) return c.json({ error: 'There is no sound for this.' }, 404)
-    try { const audio = await speak(t.text, t.lang).audio; return c.body(audio as Uint8Array<ArrayBuffer>, 200, { 'content-type': 'audio/wav', 'cache-control': 'private, no-store' }) }
+    try { const first = speak(t.text, t.lang), audio = await first.audio.catch(e => { if (first.fresh) throw e; return speak(t.text, t.lang).audio }); return c.body(audio as Uint8Array<ArrayBuffer>, 200, { 'content-type': 'audio/wav', 'cache-control': 'private, no-store' }) }
     catch (e) { const kind = e instanceof SarvamError ? e.kind : 'bad'; return c.json({ error: TROUBLE[kind] ?? "Relay's voice didn't come through. The words are on the screen." }, 502) }
   })
 
-  app.post('/calls/:id/end', signedIn, c => { const had = find(c.req.param('id') ?? '', c.get('user').id); if (had) close(c.req.param('id') ?? '', had.c, c.get('user')); return c.json({ ok: true }) })
+  app.post('/calls/:id/end', signedIn, c => atomic(() => { const had = find(c.req.param('id') ?? '', c.get('user').id); if (had) close(c.req.param('id') ?? '', had.c, c.get('user')); return c.json({ ok: true }) }))
   app.post('/ring/decline', signedIn, c => { declineRing(c.get('user').id); return c.json({ ok: true }) })
 }

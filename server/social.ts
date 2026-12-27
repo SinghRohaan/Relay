@@ -4,7 +4,7 @@ import { etag } from 'hono/etag'
 import type { Friend, Look, Nudge, Profile, Settings, State, Workout } from '../shared/api.ts'
 import { SETTINGS } from '../shared/api.ts'
 import { signedIn, zone, type Env } from './auth.ts'
-import { all, dayIn, id, one, run, todayOf, user, type UserRow } from './db.ts'
+import { all, atomic, dayIn, id, one, run, todayOf, user, type UserRow } from './db.ts'
 import { ringFor, todaysMeet } from './meets.ts'
 
 const DAY = 86400000, MINUTE = 60000
@@ -33,8 +33,6 @@ export function friendsOf(me: UserRow, now = Date.now()): (Friend & { nudged: bo
   })
 }
 const mondayOf = (day: string) => new Date(Date.parse(day) - (new Date(day).getUTCDay() + 6) % 7 * DAY).toISOString().slice(0, 10)
-/** Any workout today, shared or not, on this person's own calendar. */
-const trained = (u: UserRow, now = Date.now()) => !!one('SELECT 1 FROM workouts WHERE user = ? AND day = ?', u.id, dayIn(u.tz, now))
 
 /** Turns kept rows into what the app shows, looking every name up once. */
 function open(rows: Row[]): Workout[] {
@@ -62,12 +60,23 @@ export const nudgesFor = (me: UserRow, now = Date.now()): Nudge[] => todayOf(me,
   all<Nudge>('SELECT n.id, u.name "from", n.sender fromId, n.text, n.at FROM nudges n JOIN friends f ON f.a = n.target AND f.b = n.sender JOIN users u ON u.id = n.sender WHERE n.target = ? AND n.seen = 0 AND n.at > ? ORDER BY n.at DESC', me.id, now - 2 * DAY)
     .filter(n => dayIn(me.tz, n.at) === dayIn(me.tz, now))
 
-/** Once per sender, friend and day. Having trained is news, so it still goes out after a question, and replaces it. `quiet` keeps it from showing, for a friend who already trained without sharing. */
-function nudge(from: UserRow, to: string, kind: 'asking' | 'trained', text: string, quiet = false) {
+/** Once per sender, friend and day. Having trained is news, so it still goes out after a question, and replaces it. */
+function nudge(from: UserRow, to: string, kind: 'asking' | 'trained', text: string) { atomic(() => {
   const now = Date.now(), sent = all<{ id: string; at: number; kind: string }>('SELECT id, at, kind FROM nudges WHERE sender = ? AND target = ? AND at > ?', from.id, to, now - 2 * DAY).filter(n => dayIn(from.tz, n.at) === dayIn(from.tz, now))
   if (sent.some(n => n.kind === 'trained' || n.kind === kind)) return
   for (const n of sent) run('UPDATE nudges SET seen = 1 WHERE id = ?', n.id)
-  run('INSERT INTO nudges VALUES (?,?,?,?,?,?,?)', id(), from.id, to, text, now, quiet ? 1 : 0, kind)
+  run('INSERT INTO nudges VALUES (?,?,?,?,?,?,?)', id(), from.id, to, text, now, 0, kind)
+}) }
+
+/** The same news for every friend who wasn't there, by the rules of `nudge`. It doesn't show for someone who already trained without sharing. Done in a handful of queries however many friends there are. */
+function tell(from: UserRow, there: string[], text: string, now: number) {
+  const people = all<{ id: string; tz: string }>('SELECT u.id, u.tz FROM friends f JOIN users u ON u.id = f.b WHERE f.a = ?', from.id).filter(p => !there.includes(p.id))
+  const sent = all<{ id: string; target: string; at: number; kind: string }>('SELECT id, target, at, kind FROM nudges WHERE sender = ? AND at > ?', from.id, now - 2 * DAY).filter(n => dayIn(from.tz, n.at) === dayIn(from.tz, now))
+  const done = new Set(all<{ user: string; day: string }>('SELECT DISTINCT w.user, w.day FROM friends f JOIN workouts w ON w.user = f.b AND w.day >= ? WHERE f.a = ?', dayIn('Etc/GMT', now - 2 * DAY), from.id).map(w => w.user + w.day))
+  const told = new Set(sent.filter(n => n.kind === 'trained').map(n => n.target)), news = people.filter(p => !told.has(p.id)); if (!news.length) return
+  const to = new Set(news.map(p => p.id)), asked = sent.filter(n => to.has(n.target)).map(n => n.id)
+  if (asked.length) run('UPDATE nudges SET seen = 1 WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(asked))
+  run("INSERT INTO nudges SELECT json_extract(value, '$.id'), ?, json_extract(value, '$.to'), ?, ?, json_extract(value, '$.quiet'), 'trained' FROM json_each(?)", from.id, text, now, JSON.stringify(news.map(p => ({ id: id(), to: p.id, quiet: done.has(p.id + dayIn(p.tz, now)) ? 1 : 0 }))))
 }
 
 type Body = Record<string, unknown>
@@ -110,54 +119,64 @@ social.post('/workouts', signedIn, async c => {
   if (typeof k === 'string') return c.json({ error: k }, 400)
   if (typeof b.shared !== 'boolean') return c.json({ error: 'Choose whether to share it.' }, 400)
   if (b.id !== undefined && !/^[\w-]{16,40}$/.test(String(b.id))) return c.json({ error: 'That workout id is not valid.' }, 400)
-  const wid = b.id === undefined ? id() : String(b.id), was = one<Row>('SELECT * FROM workouts WHERE id = ?', wid)
+  const wid = b.id === undefined ? id() : String(b.id), shared = b.shared
+  return atomic(() => {
+  const was = one<Row>('SELECT * FROM workouts WHERE id = ?', wid)
   if (was && was.user !== me.id) return c.json({ error: 'That workout id is taken.' }, 409)
   const at = was?.at ?? (typeof b.at === 'number' && b.at <= now && b.at > now - 7 * DAY ? Math.floor(b.at) : now), day = was?.day ?? dayIn(me.tz, at) // `at` is when it was finished, for one sent late
   const old = was && JSON.parse(was.json) as Kept, json = JSON.stringify({ ...k, likes: old?.likes ?? [], comments: old?.comments ?? [] } satisfies Kept)
-  if (was) run('UPDATE workouts SET json = ?, shared = ? WHERE id = ?', json, +b.shared, wid)
-  else run('INSERT INTO workouts VALUES (?,?,?,?,?,?)', wid, me.id, day, at, json, +b.shared)
-  if (b.shared && settingsOf(me).tellFriends && day === dayIn(me.tz, now)) for (const f of friendIds(me.id)) { const u = !k.with.includes(f) && user(f); if (u) nudge(me, f, 'trained', `${me.name} just trained. It's your turn.`, trained(u, now)) }
+  if (was) run('UPDATE workouts SET json = ?, shared = ? WHERE id = ?', json, +shared, wid)
+  else run('INSERT INTO workouts VALUES (?,?,?,?,?,?)', wid, me.id, day, at, json, +shared)
+  if (shared && settingsOf(me).tellFriends && day === dayIn(me.tz, now)) tell(me, k.with, `${me.name} just trained. It's your turn.`, now)
   return c.json({ ok: true, id: wid })
+  })
 })
 social.delete('/workouts/:id', signedIn, c => run('DELETE FROM workouts WHERE id = ? AND user = ?', pid(c), c.get('user').id).changes ? c.json({ ok: true }) : gone(c))
 social.post('/workouts/:id/like', signedIn, async c => {
-  const me = c.get('user').id, { on } = await body(c), w = visible(pid(c), me)
-  if (!w) return gone(c)
-  const k = JSON.parse(w.json) as Kept, rest = k.likes.filter(x => x !== me)
-  keep(w, { ...k, likes: (typeof on === 'boolean' ? on : rest.length === k.likes.length) ? [...rest, me] : rest }); return c.json({ ok: true })
+  const me = c.get('user').id, { on } = await body(c)
+  return atomic(() => {
+    const w = visible(pid(c), me); if (!w) return gone(c)
+    const k = JSON.parse(w.json) as Kept, rest = k.likes.filter(x => x !== me)
+    keep(w, { ...k, likes: (typeof on === 'boolean' ? on : rest.length === k.likes.length) ? [...rest, me] : rest }); return c.json({ ok: true })
+  })
 })
 social.post('/workouts/:id/comments', signedIn, async c => {
-  const me = c.get('user').id, t = text((await body(c)).text), w = visible(pid(c), me)
-  if (!w) return gone(c)
+  const me = c.get('user').id, t = text((await body(c)).text)
+  return atomic(() => {
+  const w = visible(pid(c), me); if (!w) return gone(c)
   if (!t || t.length > 300) return c.json({ error: t ? 'Keep comments under 300 characters.' : 'Write something first.' }, 400)
   const k = JSON.parse(w.json) as Kept, last = k.comments.at(-1)
   if (last?.by === me && last.text === t) return c.json({ ok: true }) // the same comment sent twice
   if (k.comments.length >= MAX.comments) return c.json({ error: 'This post has too many comments.' }, 400)
   keep(w, { ...k, comments: [...k.comments, { by: me, text: t }] }); return c.json({ ok: true })
+  })
 })
 
 /** A link lasts 14 days. Asking again within a week gives the same one, so a link you just sent has at least a week left. */
 const invite = (code: string) => { const u = one<{ user: string }>('SELECT user FROM invites WHERE code = ? AND created > ?', code, Date.now() - 14 * DAY); return u && user(u.user) }
-social.post('/invites', signedIn, c => {
+social.post('/invites', signedIn, c => atomic(() => {
   const me = c.get('user').id, now = Date.now(), was = one<{ code: string }>('SELECT code FROM invites WHERE user = ? AND created > ?', me, now - 7 * DAY)
   if (was) return c.json({ code: was.code })
   run('DELETE FROM invites WHERE created < ?', now - 14 * DAY)
   const code = id(9); run('INSERT INTO invites VALUES (?,?,?)', code, me, now); return c.json({ code })
-})
+}))
 const stale = (c: Context) => c.json({ error: "This link doesn't work anymore. Ask your friend for a new one." }, 404)
 social.get('/invites/:code', c => { const u = invite(c.req.param('code')); return u ? c.json({ name: u.name }) : stale(c) }) // open, so a new person sees who asked them before signing up
 social.post('/friends', signedIn, async c => {
-  const me = c.get('user').id, u = invite(text((await body(c)).code))
+  const me = c.get('user').id, code = text((await body(c)).code)
+  return atomic(() => {
+  const u = invite(code)
   if (!u) return stale(c)
   if (u.id === me) return c.json({ error: 'This is your own link. Send it to a friend.' }, 400)
   if (!areFriends(me, u.id) && [me, u.id].some(x => friendIds(x).length >= MAX.friends)) return c.json({ error: `You can have up to ${MAX.friends} friends.` }, 400)
   befriend(me, u.id); return c.json({ ok: true })
+  })
 })
-social.delete('/friends/:id', signedIn, c => {
+social.delete('/friends/:id', signedIn, c => atomic(() => {
   const me = c.get('user').id, f = pid(c)
   if (!run('DELETE FROM friends WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)', me, f, f, me).changes) return gone(c)
   run('DELETE FROM invites WHERE user = ?', me); return c.json({ ok: true }) // or they could come back with an old link
-})
+}))
 
 social.post('/nudges', signedIn, async c => {
   const me = c.get('user'), to = text((await body(c)).to)

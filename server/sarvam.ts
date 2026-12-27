@@ -35,12 +35,13 @@ export class SarvamError extends Error {
 const kindOf = (s: number): Trouble => s === 401 || s === 403 ? 'key' : s === 402 ? 'credits' : s === 429 || s >= 500 ? 'busy' : 'bad'
 
 /** One request with a time limit, tried once more on 429, 500, 502 and 503 as the docs advise. Without a body it is a GET. */
-async function ask(path: string, make: (() => { body: BodyInit; json: boolean }) | null, ms: number): Promise<Record<string, unknown>> {
+async function ask(path: string, make: (() => { body: BodyInit; json: boolean }) | null, ms: number, end = Infinity): Promise<Record<string, unknown>> {
   const key = process.env.SARVAM_API_KEY; if (!key) throw new SarvamError('key')
   for (let go = 0; ; go++) {
     const { body, json } = make?.() ?? { body: undefined, json: false }; let r: Response, j: Record<string, unknown> | null
+    const left = Math.min(ms, end - Date.now()); if (left <= 0) throw new SarvamError('slow')
     try {
-      r = await fetch((process.env.SARVAM_BASE || 'https://api.sarvam.ai') + path, { method: make ? 'POST' : 'GET', headers: { 'api-subscription-key': key, ...(json ? { 'content-type': 'application/json' } : {}) }, body, signal: AbortSignal.timeout(ms), redirect: 'error' })
+      r = await fetch((process.env.SARVAM_BASE || 'https://api.sarvam.ai') + path, { method: make ? 'POST' : 'GET', headers: { 'api-subscription-key': key, ...(json ? { 'content-type': 'application/json' } : {}) }, body, signal: AbortSignal.timeout(left), redirect: 'error' })
       j = await r.json().catch(e => { if ((e as Error).name === 'TimeoutError') throw e; return null }) as Record<string, unknown> | null
     } catch (e) { throw new SarvamError((e as Error).name === 'TimeoutError' ? 'slow' : 'offline') }
     if (r.ok) { if (!j || typeof j !== 'object') throw new SarvamError('bad', r.status); return j }
@@ -132,19 +133,19 @@ export async function writeSets(wav: Uint8Array, names: string[]): Promise<{ hea
 const PLAN = { type: 'object', properties: { title: { type: 'string', description: 'The name of the workout, such as Push day. Empty if none is written.' }, exercises: { type: 'array', description: 'Every exercise in the plan, top to bottom, also the ones without numbers.', items: { type: 'object', properties: {
   name: { type: 'string', description: 'The exercise as written, without numbers.' }, sets: { type: 'integer', description: 'How many sets. In "4 x 8" it is 4.' }, reps: { type: 'integer', description: 'Reps in each set. In "4 x 8" it is 8. For a range such as 8-12, the lower number.' }, weight_kg: { type: 'number', description: 'The weight in kilograms, if one is written.' } } } } } }
 /** Document AI reads a photo of a gym plan. `sure` gives how sure it was of a line, from 0 to 1. The result is unchecked: see checkWritten. */
-export async function readPlan(photo: Uint8Array, type: 'image/jpeg' | 'image/png', tick = 700, most = 40_000): Promise<{ out: unknown; sure: (row: number) => number }> {
+export async function readPlan(photo: Uint8Array, type: 'image/jpeg' | 'image/png', tick = 700, most = 50_000): Promise<{ out: unknown; sure: (row: number) => number }> {
+  const end = Date.now() + most // for all of it: Vercel stops a request after 60 seconds
   const job = await ask('/doc-ai/v1/job/extract', () => {
     const f = new FormData(); f.set('file', new Blob([photo as Uint8Array<ArrayBuffer>], { type }), type === 'image/png' ? 'plan.png' : 'plan.jpg'); f.set('schema', JSON.stringify(PLAN)); f.set('language', 'en-IN'); f.set('mode', 'basic'); f.set('auto_orient', 'true')
     f.set('instructions', 'This is a gym workout plan, often handwritten. List every exercise, also one written without numbers such as "Pushups till failure". Leave a value empty when it is not written. Never guess one.'); return { body: f, json: false }
-  }, 20_000), id = job.job_id
+  }, 20_000, end), id = job.job_id
   if (typeof id !== 'string' || !/^[\w-]{8,64}$/.test(id)) throw new SarvamError('bad', 200)
-  for (const end = Date.now() + most; ;) {
-    await new Promise(ok => setTimeout(ok, tick)); const { status } = await ask(`/doc-ai/v1/job/${id}/status`, null, 8_000)
+  for (;;) {
+    await new Promise(ok => setTimeout(ok, tick)); const { status } = await ask(`/doc-ai/v1/job/${id}/status`, null, 8_000, end)
     if (status === 'completed' || status === 'partially_completed') break
     if (status === 'failed' || status === 'rejected') throw new SarvamError('bad', 200)
-    if (Date.now() > end) throw new SarvamError('slow')
   }
-  const r = await ask(`/doc-ai/v1/job/${id}/results`, null, 10_000), notes = (r.annotations as { exercises?: unknown } | undefined)?.exercises
+  const r = await ask(`/doc-ai/v1/job/${id}/results`, null, 10_000, end), notes = (r.annotations as { exercises?: unknown } | undefined)?.exercises
   const sure = (i: number) => { const row = Array.isArray(notes) ? notes[i] as Record<string, { confidence?: unknown }> | undefined : undefined, value = ((r.result as { exercises?: Record<string, unknown>[] } | undefined)?.exercises?.[i]) ?? {}
     return Math.min(1, ...Object.entries(row ?? {}).filter(([k, x]) => value[k] !== null && value[k] !== undefined && typeof x?.confidence === 'number').map(([, x]) => x.confidence as number)) }
   return { out: r.result, sure }

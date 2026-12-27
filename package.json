@@ -3,10 +3,13 @@
   "version": "0.3.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "node server/dev.mjs",
     "build": "tsc --noEmit -p . && vite build --config web/vite.config.ts",
+    "build:vercel": "npm run build && node tools/vercel.mjs",
     "start": "node --no-warnings server/index.ts",
     "check": "tsc --noEmit -p . && node --no-warnings --test \"tests/*.test.ts\"",
     "key": "powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/key.ps1",
@@ -19,6 +22,7 @@
     "@hono/node-server": "^2.2.0",
     "@mediapipe/face_detection": "0.4.1646425229",
     "@mediapipe/selfie_segmentation": "0.1.1675465747",
+    "@vercel/functions": "^4.0.8",
     "hono": "^5.0.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

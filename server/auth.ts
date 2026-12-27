@@ -17,11 +17,11 @@ export function session(uid: string, kind: 'web' | 'device', label: string) {
   run('INSERT INTO sessions VALUES (?,?,?,?,?,?,?)', sha(token), sid, uid, kind, label, now, now)
   return { token, sid }
 }
-const find = (token: string | undefined, kind: string) => token ? one<{ id: string; user: string }>('SELECT id, user FROM sessions WHERE hash = ? AND kind = ?', sha(token), kind) : undefined
+const find = (token: string | undefined, kind: string) => token ? one<{ id: string; user: string; seen: number }>('SELECT id, user, seen FROM sessions WHERE hash = ? AND kind = ?', sha(token), kind) : undefined
 const guard = (kind: 'web' | 'device') => async (c: Context<Env>, next: Next) => {
   const s = find(kind === 'web' ? getCookie(c, 'relay') : c.req.header('authorization')?.replace(/^Bearer /, ''), kind), u = s && user(s.user)
   if (!s || !u) return c.json({ error: 'Please sign in.' }, 401)
-  run('UPDATE sessions SET seen = ? WHERE id = ?', Date.now(), s.id)
+  if (Date.now() - s.seen > 30_000) run('UPDATE sessions SET seen = ? WHERE id = ?', Date.now(), s.id) // the page asks every few seconds, so not each time
   c.set('user', u); c.set('session', s.id); await next()
 }
 /** Put before any route a signed-in person uses. */
@@ -43,7 +43,8 @@ auth.post('/register', async c => {
   if (one('SELECT 1 FROM users WHERE username = ?', username)) return c.json({ error: 'That username is taken.', field: 'username' }, 409)
   if (tooMany('join:' + from(c), Number(process.env.SIGNUPS ?? 30))) return wait(c)
   const uid = id(), h = await hash(pass)
-  try { run('INSERT INTO users (id, username, name, pass, tz, created) VALUES (?,?,?,?,?,?)', uid, username, name, h, zone(b.tz) ?? 'Asia/Kolkata', Date.now()) } catch { return c.json({ error: 'That username is taken.', field: 'username' }, 409) }
+  try { run('INSERT INTO users (id, username, name, pass, tz, created) VALUES (?,?,?,?,?,?)', uid, username, name, h, zone(b.tz) ?? 'Asia/Kolkata', Date.now()) }
+  catch (e) { if (!user(uid)) { if (/UNIQUE/i.test((e as Error).message)) return c.json({ error: 'That username is taken.', field: 'username' }, 409); throw e } } // someone took it just now. If it is ours after all, only the database's answer got lost
   cookie(c, session(uid, 'web', 'Browser').token); return c.json({ ok: true })
 })
 auth.post('/login', async c => {
