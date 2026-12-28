@@ -20,10 +20,34 @@ I'm building it for the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-e
 4. **Say your sets.** "Bench press saath kilo, aath, aath, aakhri mein saat" becomes 60 kg × 8, 8, 7. You see it first and tap to log it.
 5. **Post it.** Friends who haven't trained yet get told it's their turn. They can say yes, say no, like it or answer back.
 6. **Press Call me.** Relay talks with you, then rings your friends while they have Relay open. If someone needs another time, Relay rings you back and asks. No phone number is involved.
+7. **Put yourself on your desktop.** Your pixel person stands on your Windows screen, tells you when a friend trained, and rings when one wants company.
 
 ![Saying sets in Hindi and English, a photo of a handwritten plan becoming a workout, and what a friend sees afterwards](docs/workouts.png)
 
 Rohaan speaks English and Arjun speaks Hindi, and neither has to switch. Arjun says "ऑफिस में फँसा हूँ, साढ़े सात तक पहुँच जाऊँगा". Rohaan hears "I am stuck in the office, I will reach by 7:30" and can read Arjun's own words under it, because a translation can miss something.
+
+## On your desktop
+
+![Three moments from the real desktop person: a friend trained, a friend is asking, and a remark about your mouse](docs/desktop.png)
+
+A pixel version of you lives on your screen. It walks around, blinks, looks at your cursor, and says things like "Your mouse has had a longer workout than you." You choose how much it talks, and whether it's straight, friendly or savage.
+
+It also does a job. A friend finishes a workout and it waves: "Arjun just trained. It's your turn." A friend wants company and it rings. If you've sat for 50 minutes, it suggests standing up.
+
+Drag it somewhere and it stays there. Right-click it for a menu, where you can hide it for two hours.
+
+To run it you need Windows and [Node](https://nodejs.org) 24 or newer:
+
+```
+git clone https://github.com/SinghRohaan/Relay
+cd Relay
+npm install
+npm run desktop
+```
+
+It shows a short code and opens the live app in your browser. If the browser shows the same code, say yes. To use a Relay on your own computer instead, set `RELAY_URL` to `http://localhost:5178` first.
+
+It hides its cards while something is full screen, so a call can go unanswered then.
 
 ## Eight Sarvam products, one job each
 
@@ -122,7 +146,7 @@ When Prism thinks a yes is a dodge, Relay asks once more. If the second answer i
 - [x] **25 Dec:** Relay's voice, spoken times and the pixel person
 - [x] **26 Dec:** sign up, friends, and the calls
 - [x] **27 Dec:** workouts you can log by voice or from a photo of your gym plan, a feed, and nudges when a friend trained
-- [ ] **28 Dec:** your pixel person on your desktop
+- [x] **28 Dec:** your pixel person on your desktop, and your first workout before you sign up
 - [ ] **29 Dec:** polish and the full demo
 
 ## Where things are
@@ -139,6 +163,8 @@ When Prism thinks a yes is a dodge, Relay asks once more. If the second answer i
 | `server/times.ts` | Spoken times in ten languages |
 | `server/db.ts`, `server/remote.ts` | The database: a file on your computer, or Turso online |
 | `tools/vercel.mjs` | Packs the app for Vercel |
+| `desktop/` | The person on your desktop. `talk.cjs` has what it says, `reminders.cjs` when it reminds you |
+| `server/devices.ts` | Connecting a laptop with a code, and what it gets to see |
 | `shared/pixel.ts` | The pixel person |
 | `web/` | The app |
 | `tests/` | Run them with `npm run check`. They use a stand-in for Sarvam, so they cost nothing |
@@ -150,6 +176,7 @@ When Prism thinks a yes is a dodge, Relay asks once more. If the second answer i
 - What you say and any plan you photograph go to Sarvam to be understood. Relay doesn't keep the sound or the photo, and what you said on a call is erased when the call ends.
 - Workouts you post are for your friends. Save one privately and only you see it.
 - If you leave a message for a friend, it's saved with that day's plan and only the friend who asked you sees it.
+- A connected laptop gets your name, pixel person, settings, plan for today and whether you trained or said not today. It also gets your friends' names, whether they trained, and their nudges and invitations. It never gets your weight, BMI or what hurts. Its key is stored encrypted on the laptop, and you can remove a laptop in the You tab.
 - What you answer before making an account stays in that browser tab until you make one.
 - Everything else is in one database: a file in `data/` on the computer that runs Relay, or Turso for the live app. Deleting your account removes your part of it.
 - Relay is an AI, and it tells the friends it calls. If you say you have chest pain, it stops and tells you to call 112.
