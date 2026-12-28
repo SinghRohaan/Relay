@@ -1,6 +1,6 @@
 {
   "name": "relay",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -10,8 +10,10 @@
     "dev": "node server/dev.mjs",
     "build": "tsc --noEmit -p . && vite build --config web/vite.config.ts",
     "build:vercel": "npm run build && node tools/vercel.mjs",
+    "build:desktop": "vite build --mode desktop --config web/vite.config.ts",
+    "desktop": "npm --prefix desktop install && npm --prefix desktop start",
     "start": "node --no-warnings server/index.ts",
-    "check": "tsc --noEmit -p . && node --no-warnings --test \"tests/*.test.ts\"",
+    "check": "tsc --noEmit -p . && node --no-warnings --test \"tests/*.test.ts\" \"tests/*.test.cjs\"",
     "key": "powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/key.ps1",
     "check-voice": "node --no-warnings server/check-voice.ts"
   },

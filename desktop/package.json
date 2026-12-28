@@ -1,0 +1,17 @@
+{
+  "name": "relay-desktop",
+  "productName": "Relay",
+  "version": "0.4.0",
+  "private": true,
+  "main": "main.cjs",
+  "server": "https://relay-gym.vercel.app",
+  "scripts": {
+    "start": "npm --prefix .. run build:desktop && electron .",
+    "test": "npm --prefix .. run build:desktop && node test.mjs",
+    "pack": "npm --prefix .. run build:desktop && node pack.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.8.2"
+  }
+}
