@@ -12,11 +12,13 @@ type Refresh = () => Promise<void>
 const forget = (username: string) => { try { localStorage.removeItem('relay.workout.' + username) } catch { /* storage is off */ } }
 const PUSH: Record<string, [Settings['push'], string]> = { 'Ask once': ['once', 'One message when a friend trains. Say no and it stops for the day.'], 'Keep asking': ['keep', 'Say no and Relay offers a shorter workout before it gives up for the day.'], 'Call me': ['call', "If you don't answer the message, Relay calls you in the app."] }
 const TONE: Record<string, [Settings['tone'], string]> = { Straight: ['straight', '"Your friend trained today. Are you going at 7?"'], Friendly: ['friendly', '"Your friend trained. It\'s your turn. Shall we?"'], Savage: ['savage', '"Your friend was done by 7 am. You have had all day."'] }
+const CHATTY: Record<string, [Settings['chatty'], string]> = { Quiet: ['quiet', 'Only speaks up for reminders and friends.'], 'Now and then': ['some', 'A short line once in a while.'], 'A lot': ['lots', 'Good company, if you like someone chatty.'] }
+const ago = (at: number, now: number) => { const m = Math.max(0, Math.round((now - at) / 60000)); return m < 3 ? 'Connected now' : m < 60 ? `Last seen ${m} minutes ago` : m < 120 ? 'Last seen an hour ago' : m < 1440 ? `Last seen ${Math.floor(m / 60)} hours ago` : m < 2880 ? 'Last seen yesterday' : `Last seen ${Math.floor(m / 1440)} days ago` }
 const nameOf = (all: Record<string, [string, string]>, v: string) => Object.keys(all).find(k => all[k][0] === v) ?? Object.keys(all).at(-1)!
 
-/** The You tab: body numbers and BMI, goal, pixel person, settings, sign out, delete account. */
+/** The You tab: body numbers and BMI, goal, pixel person, settings, laptops, sign out, delete account. */
 export function Account({ state, refresh }: { state: State; refresh: Refresh }) {
-  const { me } = state, p = me.profile!, [open, setOpen] = useState<'look' | 'body' | 'training' | 'delete' | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState('')
+  const { me, devices } = state, p = me.profile!, [open, setOpen] = useState<'look' | 'body' | 'training' | 'app' | 'delete' | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState('')
   const close = () => setOpen(null), goal = GOALS.find(g => g[0] === p.goal)!
   const act = async (what: string, go: () => Promise<unknown>) => { if (busy) return; setBusy(what); setErr(''); try { await go(); await refresh() } catch (e) { setErr((e as Error).message) } setBusy('') }
   const lock = <span className="pill"><Icon n="shield" s="sm" />Only you see this</span>
@@ -28,6 +30,7 @@ export function Account({ state, refresh }: { state: State; refresh: Refresh }) 
         <BmiNotes />
         <Head t="Your training" /><div className="card"><button className="row" onClick={() => setOpen('training')}><span className="ico soft"><Icon n="clock" /></span><span className="t"><strong>{p.days.length === 7 ? 'Every day' : list(p.days.map(d => daysText([d]).slice(0, 3)))} at {clock(p.time)}</strong><small>{KIT.find(k => k[0] === p.kit)![1]}{p.hurts.length ? `, easy on your ${list(p.hurts.map(h => h.toLowerCase()))}` : ''}. Calls in {LANGS[p.lang][1]}.</small></span><span className="acct-edit">Edit</span></button></div></div>
       <div><Prefs saved={me.settings} refresh={refresh} />
+        <Head t="On your laptop" /><div className="card">{devices.map(d => <Row key={d.id} icon="laptop" title={d.label} sub={ago(d.seen, state.now)} right={<button className="btn sm soft" disabled={!!busy} aria-label={`Remove ${d.label}`} onClick={() => act(d.id, () => api('/devices/' + d.id, undefined, 'DELETE'))}>{busy === d.id ? 'Removing' : 'Remove'}</button>} />)}<Row icon="laptop" title={devices.length ? 'Add another laptop' : 'Put your pixel person on your desktop'} sub="For Windows" chev onClick={() => setOpen('app')} /></div>
         <Head t="Account" /><div className="card"><Row icon="user" title={busy === 'out' ? 'Signing out' : 'Sign out'} onClick={() => act('out', async () => { await api('/logout', {}); forget(me.username); history.replaceState(null, '', location.pathname) })} /><button className="row acct-del" onClick={() => setOpen('delete')}><span className="ico"><Icon n="trash" /></span><span className="t"><strong>Delete account</strong></span></button></div>
         {err && <p className="note sun" role="alert">{err}</p>}</div>
     </div>
@@ -35,6 +38,7 @@ export function Account({ state, refresh }: { state: State; refresh: Refresh }) 
     {createPortal(<>{open === 'look' && <LookSheet look={me.look} close={close} refresh={refresh} />}
     {open === 'body' && <BodySheet p={p} close={close} refresh={refresh} />}
     {open === 'training' && <TrainingSheet p={p} close={close} refresh={refresh} />}
+    {open === 'app' && <Sheet title="Relay on your laptop" sub="Your pixel person stands on your Windows desktop, tells you when a friend trained, and reminds you to move." onClose={close}><div className="acct-steps">{['Start it on your laptop with the steps on GitHub', 'Your pixel person shows a short code and opens Relay in your browser', 'Check the code is the same, and say yes'].map((x, i) => <div className="row" key={x}><span className="ico soft num">{i + 1}</span><span className="t">{x}</span></div>)}</div><a className="cta" style={{ textDecoration: 'none' }} href="https://github.com/SinghRohaan/Relay#on-your-desktop" target="_blank" rel="noreferrer">Open the steps</a></Sheet>}
     {open === 'delete' && <DeleteSheet username={me.username} close={close} refresh={refresh} />}</>, document.body)}
   </section>
 }
@@ -48,8 +52,8 @@ function Prefs({ saved, refresh }: { saved: Settings; refresh: Refresh }) {
     try { await api('/settings', x, 'PATCH'); if (waiting.current === 1) await refresh() } catch (e) { setErr((e as Error).message); setS(saved) }
     waiting.current--
   }
-  const seg = <K extends 'push' | 'tone'>(k: K, title: string, all: Record<string, [Settings[K], string]>) => <><Head t={title} /><Seg label={title} options={Object.keys(all)} value={nameOf(all, s[k])} onChange={v => set({ [k]: all[v][0] })} /><p className="sub acct-say">{all[nameOf(all, s[k])][1]}{k === 'push' && s.push === 'call' && !s.mayCall && ' Calls are switched off below, so for now it only messages.'}</p></>
-  return <div className="acct-prefs">{seg('push', 'How hard Relay pushes', PUSH)}{seg('tone', 'How Relay talks to you', TONE)}
+  const seg = <K extends 'push' | 'tone' | 'chatty'>(k: K, title: string, all: Record<string, [Settings[K], string]>) => <><Head t={title} /><Seg label={title} options={Object.keys(all)} value={nameOf(all, s[k])} onChange={v => set({ [k]: all[v][0] })} /><p className="sub acct-say">{all[nameOf(all, s[k])][1]}{k === 'push' && s.push === 'call' && !s.mayCall && ' Calls are switched off below, so for now it only messages.'}</p></>
+  return <div className="acct-prefs">{seg('push', 'How hard Relay pushes', PUSH)}{seg('tone', 'How Relay talks to you', TONE)}{seg('chatty', 'How much your desktop figure talks', CHATTY)}
     <div className="card flat" style={{ marginTop: 16 }}><div className="field-row"><div className="t"><strong>Relay may call me</strong><small>In the app only, never your phone number</small></div><Switch label="Relay may call me" on={s.mayCall} set={mayCall => set({ mayCall })} /></div><div className="field-row"><div className="t"><strong>Tell my friends when I train</strong><small>Never your weight, BMI or what hurts</small></div><Switch label="Tell my friends when I train" on={s.tellFriends} set={tellFriends => set({ tellFriends })} /></div></div>
     {err && <p className="note sun" role="alert">{err} That setting wasn't saved.</p>}</div>
 }
@@ -103,7 +107,7 @@ function TrainingSheet({ p, close, refresh }: { p: Profile; close: () => void; r
 function DeleteSheet({ username, close, refresh }: { username: string; close: () => void; refresh: Refresh }) {
   const [pass, setPass] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
   const go = async (e: FormEvent) => { e.preventDefault(); if (busy || !pass) return; setBusy(true); setErr(''); try { await api('/me', { password: pass }, 'DELETE'); forget(username); history.replaceState(null, '', location.pathname); await refresh() } catch (x) { setErr((x as Error).message); setBusy(false) } }
-  return <Sheet title="Delete your account?" sub="Your workouts, friends, body numbers and pixel person are removed for good. Nobody can bring them back." onClose={close}><form onSubmit={go}>
+  return <Sheet title="Delete your account?" sub="Your workouts, friends, body numbers, pixel person and connected laptops are removed for good. Nobody can bring them back." onClose={close}><form onSubmit={go}>
     <div className={'input' + (err ? ' bad' : '')}><span><label htmlFor="del-pass">Your password</label><input id="del-pass" type="password" autoComplete="current-password" value={pass} aria-invalid={!!err || undefined} aria-describedby="del-err" onChange={e => { setPass(e.target.value); setErr('') }} /></span></div><p className="ob-bad" id="del-err" role="alert">{err}</p>
     <div className="acct-two"><button className="cta danger" disabled={busy || !pass}>{busy ? 'Deleting' : 'Delete everything'}</button><button type="button" className="cta tray" onClick={close}>Keep my account</button></div></form></Sheet>
 }

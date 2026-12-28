@@ -7,6 +7,7 @@ import { api, ApiError } from './api.ts'
 import { BookOf, type Book } from './book.ts'
 import { Ask, count, FriendSheet, Home, involved, InviteScreen, Join, Log, Mates, TodaysPlan, WorkoutSheet, type Kit, type Mate } from './LiveScreens.tsx'
 import { PlanPhoto } from './PlanPhoto.tsx'
+import { LinkLaptop } from './LinkLaptop.tsx'
 import { ChatView, History, Safety } from './Screens.tsx'
 import { Icon, Sheet, Tab } from './ui.tsx'
 import { Ringing, VoiceCall } from './VoiceCall.tsx'
@@ -36,11 +37,12 @@ export function Live({ state: s, refresh }: { state: State; refresh: () => Promi
   const plan = useMemo(() => makePlan(s.mine, p, s.day, today.short), [s, today.short]), setsDone = w ? done(w).reduce((n, l) => n + l.sets.length, 0) : 0
   const book = useMemo<Book>(() => ({ log: Object.fromEntries(byLift(s.mine).map(([n, x]) => [n, { when: when(x.day, s.day), sets: x.sets }])), target: n => past(s.mine, n).length ? next(n, s.mine, p, s.day).sets.map(x => x.reps) : [], start: n => next(n, s.mine, p, s.day).sets }), [s])
   const [toast, setToast] = useState<{ text: string; again?: () => void } | null>(null), [going, setGoing] = useState<string[]>([]), [hist, setHist] = useState<string | null>(null), [friend, setFriend] = useState<string | null>(null), [workout, setWorkout] = useState<string | null>(null), [drop, setDrop] = useState(false)
-  const [join, setJoin] = useState(() => new URLSearchParams(location.search).get('join')), [call, setCall] = useState<{ ring: Ring | null } | null>(null), [declined, setDeclined] = useState('')
+  // ?join is a friend's link, ?link comes from a laptop, and ?answer means Answer was pressed on one. That only brings you here: the ring itself waits for a tap, because a link must never start a call.
+  const [url] = useState(() => new URLSearchParams(location.search)), [join, setJoin] = useState(url.get('join')), [link, setLink] = useState(url.get('link')), [call, setCall] = useState<{ ring: Ring | null } | null>(null), [declined, setDeclined] = useState('')
   const [msgs, setMsgs] = useState<{ from: 'b' | 'me'; text: string }[]>([]), [sending, setSending] = useState(false), [sendErr, setSendErr] = useState(''), locked = useRef(false), sent = useRef<Promise<void>>(Promise.resolve())
 
   const go = (v: string) => { if (v !== view) history.pushState(null, '', location.pathname + location.search + (v === 'home' ? '' : '#' + v)); setBoot(false); setToast(null); setView(v); setRun(n => n + 1) }
-  useEffect(() => { const h = () => { setBoot(false); setView(fromHash()); setRun(n => n + 1) }; addEventListener('popstate', h); return () => removeEventListener('popstate', h) }, [])
+  useEffect(() => { const h = () => { setBoot(false); setView(fromHash()); setRun(n => n + 1) }; addEventListener('popstate', h); if (url.has('answer')) { clean(); if (!s.ring) setToast({ text: 'That call has ended.' }) } return () => removeEventListener('popstate', h) }, [])
   useEffect(() => { scrollTo(0, 0); if (!boot) main.current?.focus({ preventScroll: true }) }, [run])
   useEffect(() => { if (!toast || toast.again) return; const t = setTimeout(() => setToast(null), 4500); return () => clearTimeout(t) }, [toast])
 
@@ -50,7 +52,7 @@ export function Live({ state: s, refresh }: { state: State; refresh: () => Promi
     catch (e) { const s = e instanceof ApiError ? e.status : 0; setToast({ text: (e as Error).message, again: s && s < 500 ? undefined : () => act(key, f, ok) }); return false } // trying again only helps when the server wasn't reached
     finally { setGoing(x => x.filter(y => y !== key)) }
   }
-  /** Your answer for today lives on the server, so your friends and your other browsers go by the same one. */
+  /** Your answer for today lives on the server, so your friends, your laptop and your other browsers go by the same one. */
   const said = async (x: Today['said'], short = today.short, ok?: string) => {
     setSoon({ said: x, short }); const seen = x ? s.nudges : [], before = sent.current; let free = () => {}; sent.current = new Promise<void>(r => { free = r }); await before // one after the other, so the last answer is the one that counts
     const good = await act('today', () => Promise.all([api('/today', { said: x, short }, 'PUT'), ...seen.map(n => api(`/nudges/${n.id}/seen`, {}).catch(e => { if (e.status !== 404) throw e }))]), ok); free(); if (!good) setSoon(null)
@@ -108,6 +110,7 @@ export function Live({ state: s, refresh }: { state: State; refresh: () => Promi
     {oneWorkout && <WorkoutSheet k={k} w={oneWorkout} onClose={() => setWorkout(null)} />}
     {drop && <Sheet title="Discard this workout?" sub={setsDone ? `${count(setsDone, 'logged set')} will be lost.` : 'No sets are logged yet.'} onClose={() => setDrop(false)}><div style={{ display: 'grid', gap: 8 }}><button className="cta danger" onClick={() => { setW(null); setDrop(false) }}>Discard</button><button className="cta tray" onClick={() => setDrop(false)}>Keep it</button></div></Sheet>}
     {join && <Join code={join} act={act} onClose={() => { clean(); setJoin(null) }} />}
+    {link && <LinkLaptop code={link} onClose={() => { clean(); setLink(null); refresh() }} />}
     {ring && <Ringing ring={ring} onAnswer={() => { setDeclined(ringKey(ring)); setCall({ ring }) }} onDecline={() => { setDeclined(ringKey(ring)); act('decline', () => api('/ring/decline', {})) }} />}
     {call && <VoiceCall state={s} ring={call.ring} onClose={() => { setCall(null); refresh() }} />}
     {toast && <div className="toast" role={toast.again ? 'alert' : 'status'}><span>{toast.text}</span>{toast.again && <button onClick={toast.again}>Try again</button>}<button className="x" aria-label="Close" onClick={() => setToast(null)}><Icon n="x" s="sm" /></button></div>}

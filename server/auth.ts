@@ -12,8 +12,8 @@ const check = async (p: string, h: string) => { const [s, k] = h.split(':'); ret
 const NOBODY = '00:' + '00'.repeat(32)
 
 /** A new session. The caller gets the token once; only its hash is stored. */
-export function session(uid: string, kind: 'web' | 'device', label: string) {
-  const token = id(32), sid = id(8), now = Date.now()
+export function session(uid: string, kind: 'web' | 'device', label: string, token = id(32)) {
+  const sid = id(8), now = Date.now()
   run('INSERT INTO sessions VALUES (?,?,?,?,?,?,?)', sha(token), sid, uid, kind, label, now, now)
   return { token, sid }
 }

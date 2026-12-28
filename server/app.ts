@@ -5,6 +5,7 @@ import { account } from './account.ts'
 import { social } from './social.ts'
 import { meets } from './meets.ts'
 import { log } from './log.ts'
+import { devices } from './devices.ts'
 
 export const app = new Hono<Env>()
 app.use('/api/*', bodyLimit({ maxSize: 3 * 1024 * 1024, onError: c => c.json({ error: 'That is too large.' }, 413) }))
@@ -14,6 +15,6 @@ app.use('/api/*', async (c, next) => { // only our own page may change things; t
   await next()
 })
 app.get('/api/health', c => c.json({ ok: true, voice: !!process.env.SARVAM_API_KEY }))
-for (const r of [auth, account, social, meets, log]) app.route('/api', r)
+for (const r of [auth, account, social, meets, log, devices]) app.route('/api', r)
 app.all('/api/*', c => c.json({ error: 'Not found.' }, 404))
 app.onError((e, c) => { console.error(c.req.method, c.req.path, e); return c.json({ error: 'Something went wrong. Try again.' }, 500) })

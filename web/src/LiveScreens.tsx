@@ -89,6 +89,7 @@ export function Home(k: Kit) {
         {nudges.map(n => <div className="card nudge" key={n.id} role="status"><Row who={n.from} look={friends.find(f => f.id === n.fromId)?.look} title={n.text} sub={clockOf(n.at)} right={<button className="circle-btn" aria-label={`Dismiss the nudge from ${n.from}`} disabled={busy('seen' + n.id)} onClick={() => act('seen' + n.id, () => api(`/nudges/${n.id}/seen`, {}))}><Icon n="x" s="sm" /></button>} />{!k.said && !k.w && !involved(s) && <div className="acts2"><button className="btn sm" onClick={() => im('in')}>I'm in</button><button className="btn sm soft" onClick={() => im('no')}>Not today</button></div>}</div>)}
         {s.meet && <MeetCard k={k} meet={s.meet} />}
         <Head t="Trained today?" right={friends.length ? <button onClick={() => go('friends')}>This week</button> : undefined} /><TrainedToday {...k} />
+        {!s.devices.length && <div className="desk-only"><Head t="While you work" /><button className="banner" onClick={() => go('you')}><div className="t"><strong>Relay on your laptop</strong><small>Stands on your screen and tells you when a friend trained</small></div><Icon n="right" /></button></div>}
         {!s.voice && <div className="note sun" style={{ marginTop: 12 }}><Icon n="mic" s="sm" /><span>This Relay has no Sarvam key yet, so calls work by tapping and typing. Run npm run key to give it a voice.</span></div>}</div>
       <div><Head t="From your friends" /><Feed {...k} /></div>
     </div>

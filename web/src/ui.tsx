@@ -59,7 +59,7 @@ export function Sheet({ title, sub, onClose, children }: { title: string; sub?: 
     const k = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
       if (e.key !== 'Tab') return
-      const f = [...ref.current!.querySelectorAll<HTMLElement>('button:not(:disabled),input,textarea')], a = document.activeElement
+      const f = [...ref.current!.querySelectorAll<HTMLElement>('button:not(:disabled),a[href],input,textarea')], a = document.activeElement
       if (e.shiftKey && (a === f[0] || a === ref.current)) { e.preventDefault(); f.at(-1)?.focus() } else if (!e.shiftKey && a === f.at(-1)) { e.preventDefault(); f[0]?.focus() }
     }
     addEventListener('keydown', k); return () => { removeEventListener('keydown', k); was?.focus?.() }
