@@ -46,6 +46,10 @@ export function Live({ state: s, refresh }: { state: State; refresh: () => Promi
   useEffect(() => { scrollTo(0, 0); if (!boot) main.current?.focus({ preventScroll: true }) }, [run])
   useEffect(() => { if (!toast || toast.again) return; const t = setTimeout(() => setToast(null), 4500); return () => clearTimeout(t) }, [toast])
 
+  // In the demo, the page asks the server to move the made-up friend along while a plan waits for him. Not in a hidden tab, or his call back would ring there unheard.
+  const expecting = s.demo && !!s.meet && s.meet.host === me.id && !s.meet.closed && s.meet.people.some(x => ['asking', 'ringing', 'talking'].includes(x.answer))
+  useEffect(() => { if (!expecting) return; let busy = false; const t = setInterval(() => { if (busy || document.hidden) return; busy = true; api('/demo/friend', {}).then(refresh).catch(() => {}).finally(() => { busy = false }) }, 2000); return () => clearInterval(t) }, [expecting, refresh])
+
   const act: Kit['act'] = async (key, f, ok) => {
     setGoing(x => [...x, key]); setToast(null)
     try { await f(); await refresh(); if (ok) setToast({ text: ok }); return true }

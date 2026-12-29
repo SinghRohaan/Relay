@@ -86,6 +86,7 @@ export function Home(k: Kit) {
     </div>
     <div className="pad cols home">
       <div className="aside">
+        {s.demo && <Demo k={k} />}
         {nudges.map(n => <div className="card nudge" key={n.id} role="status"><Row who={n.from} look={friends.find(f => f.id === n.fromId)?.look} title={n.text} sub={clockOf(n.at)} right={<button className="circle-btn" aria-label={`Dismiss the nudge from ${n.from}`} disabled={busy('seen' + n.id)} onClick={() => act('seen' + n.id, () => api(`/nudges/${n.id}/seen`, {}))}><Icon n="x" s="sm" /></button>} />{!k.said && !k.w && !involved(s) && <div className="acts2"><button className="btn sm" onClick={() => im('in')}>I'm in</button><button className="btn sm soft" onClick={() => im('no')}>Not today</button></div>}</div>)}
         {s.meet && <MeetCard k={k} meet={s.meet} />}
         <Head t="Trained today?" right={friends.length ? <button onClick={() => go('friends')}>This week</button> : undefined} /><TrainedToday {...k} />
@@ -94,6 +95,14 @@ export function Home(k: Kit) {
       <div><Head t="From your friends" /><Feed {...k} /></div>
     </div>
   </section>
+}
+
+/** What to try, and what is made up, for a guest. */
+function Demo({ k }: { k: Kit }) {
+  return <div className="card p demo"><strong>You're in the demo</strong>
+    <ol><li>Answer when Relay rings. Missed it? <button className="text" onClick={k.call}>Call me</button></li><li>Say yes, pick a time and ask your friends.</li><li>Arjun answers in Hindi. Relay calls you back with what he said, in English.</li><li>Open a workout and say your sets out loud.</li></ol>
+    <p className="sub">Arjun and Meera are made up and their replies were written in advance. {k.s.voice && "What you say is really heard and understood by Sarvam's models, and Arjun's Hindi is really translated. "}Leaving deletes the demo.</p>
+    <button className="btn sm soft" disabled={k.busy('demo')} onClick={() => k.act('demo', async () => { await api('/demo/end', {}); try { localStorage.removeItem('relay.workout.' + k.s.me.username) } catch { /* storage is off */ } })}>Leave the demo</button></div>
 }
 
 /** Who has trained today, who hasn't, and a button to have Relay tell them. */

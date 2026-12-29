@@ -33,6 +33,7 @@ export type Ring = { kind: 'checkin' | 'invite' | 'counter'; meet: string | null
 export type State = {
   me: { id: string; username: string; name: string; profile: Profile | null; look: Look | null; settings: Settings }
   day: string; now: number; today: Today; friends: Friend[]; feed: Workout[]; mine: Workout[]; nudges: Nudge[]
+  demo: boolean /** A guest trying Relay with two made-up friends. */
   meet: Meet | null; ring: Ring | null; voice: boolean; devices: { id: string; label: string; seen: number }[]
 }
 /** What the desktop widget gets. No body numbers. */

@@ -61,3 +61,4 @@ a.cta{text-decoration:none}
 @keyframes scan{from{background-position:0 -30%}to{background-position:0 130%}}
 label.cta:focus-within{outline:3px solid var(--green);outline-offset:3px}
 @media (prefers-reduced-motion:reduce){.planphoto.reading:after,.bars i{animation:none}}
+.demo{margin-bottom:12px}.demo ol{margin:8px 0 10px;padding-left:22px;list-style:decimal;font-size:15px;line-height:1.4}.demo li{display:list-item;padding:3px 0}.demo .text{padding:0;font-size:inherit}.demo .sub{margin-bottom:12px}

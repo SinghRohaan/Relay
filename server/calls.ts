@@ -257,10 +257,10 @@ function release(c: Call, r: { me: UserRow; at: number }) {
   if (c.kind === 'invite' && c.meet) change(c.meet, (m, now) => { const p = m.people.find(x => x.id === r.me.id); if (p?.answer !== 'talking') return 'fine'; p.answer = 'noanswer'; settle(m, now); return null }, r.at)
 }
 /** What was used in the last day. Kept apart from the calls and without a name, so deleting an account doesn't hand out fresh credits. */
-const spend = (uid: string, call: string) => { run('DELETE FROM spent WHERE at < ?', Date.now() - 86400000); run('INSERT INTO spent VALUES (?,?,?)', Date.now(), sha(uid), call) }
+export const spend = (uid: string, call: string) => { run('DELETE FROM spent WHERE at < ?', Date.now() - 86400000); run('INSERT INTO spent VALUES (?,?,?)', Date.now(), sha(uid), call) }
 const used = (uid?: string) => one<{ calls: number; turns: number }>(`SELECT COUNT(DISTINCT call) calls, COUNT(*) turns FROM spent WHERE at > ?${uid ? ' AND who = ?' : ''}`, Date.now() - 86400000, ...(uid ? [sha(uid)] : []))!
 /** Whether this call may still use Sarvam, and what to tell the person when it may not. */
-function allowed(uid: string, fresh: boolean): { voice: boolean; note: string | null } {
+export function allowed(uid: string, fresh: boolean): { voice: boolean; note: string | null } {
   if (!hasKey()) return { voice: false, note: 'Voice is off right now. You can tap or type.' }
   const mine = used(uid), full = mine.calls >= LIMIT.calls + (fresh ? 0 : 1) || mine.turns >= LIMIT.turns
   if (full) return { voice: false, note: "You've used today's voice calls. You can still tap or type." }

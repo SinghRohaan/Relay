@@ -29,7 +29,7 @@ export const signedIn = guard('web')
 /** Put before any route the desktop widget uses. */
 export const device = guard('device')
 
-const cookie = (c: Context, token: string) => setCookie(c, 'relay', token, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 60 * 86400, secure: new URL(c.req.url).protocol === 'https:' || c.req.header('x-forwarded-proto') === 'https' })
+export const cookie = (c: Context, token: string) => setCookie(c, 'relay', token, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 60 * 86400, secure: new URL(c.req.url).protocol === 'https:' || c.req.header('x-forwarded-proto') === 'https' })
 /** A time zone this server knows, or null. */
 export const zone = (z: unknown) => { try { return typeof z === 'string' && z.length <= 60 && new Intl.DateTimeFormat('en', { timeZone: z }) ? z : null } catch { return null } }
 const wait = (c: Context) => c.json({ error: 'Too many tries. Wait 10 minutes.' }, 429)

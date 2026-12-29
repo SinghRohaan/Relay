@@ -116,6 +116,8 @@ export function Onboarding({ state, onDone, from, focus, onSignIn }: { state: St
       <div className="card">{([['phone', 'Relay calls your friends', 'In the app, in their language, and finds a time you can all do'], ['mic', 'Say your sets', '"Bench saath kilo, aath, aath, saat" becomes three logged sets'], ['cam', 'Bring your own plan', 'Take a photo of it and start lifting']] as const).map(([icon, t, sub]) => <div className="row" key={icon}><span className="ico soft"><Icon n={icon} /></span><span className="t"><strong>{t}</strong><small>{sub}</small></span></div>)}</div>
       <button className="cta">Get my first workout</button>
       <p className="ob-hint mid">No account needed yet.</p>
+      {!from && !new URLSearchParams(location.search).has('link') && <><button type="button" className="cta light" disabled={busy} onClick={() => leave(() => api('/demo', { tz: Intl.DateTimeFormat().resolvedOptions().timeZone }))}>{busy ? <><i className="spin" aria-hidden="true" />Getting your friends ready</> : 'Try the demo'}</button>
+      <p className="ob-hint mid">One tap. Two made-up friends, and Relay calls you.</p>{err && <p className="ob-bad wide" role="alert">{err.error}</p>}</>}
       <p className="ob-swap">Already have an account? <button type="button" className="text" onClick={onSignIn}>Sign in</button></p>
     </form></main></div>
   if (young) return <TooYoung back={() => { put({}); setYoung(false) }} onDelete={state || made.current ? password => leave(() => api('/me', { password }, 'DELETE')) : undefined} busy={busy} err={err?.error} />

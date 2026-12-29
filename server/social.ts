@@ -52,6 +52,7 @@ export function stateFor(me: UserRow, now = Date.now()): State {
     feed: open(all<Row>('SELECT * FROM workouts WHERE shared = 1 AND day >= ? AND user IN (SELECT ? UNION SELECT b FROM friends WHERE a = ?) ORDER BY at DESC LIMIT ?', from, me.id, me.id, MAX.feed)),
     mine: open(all<Row>('SELECT * FROM workouts WHERE user = ? ORDER BY day DESC, at DESC LIMIT ?', me.id, MAX.mine)),
     nudges: nudgesFor(me, now), meet: todaysMeet(me.id, day), ring: ringFor(me.id), voice: !!process.env.SARVAM_API_KEY,
+    demo: me.username.startsWith('demo:'),
     devices: all<{ id: string; label: string; seen: number }>("SELECT id, label, seen FROM sessions WHERE user = ? AND kind = 'device' ORDER BY created", me.id).map(d => ({ ...d, seen: minute(d.seen) })),
   }
 }
@@ -154,7 +155,9 @@ social.post('/workouts/:id/comments', signedIn, async c => {
 
 /** A link lasts 14 days. Asking again within a week gives the same one, so a link you just sent has at least a week left. */
 const invite = (code: string) => { const u = one<{ user: string }>('SELECT user FROM invites WHERE code = ? AND created > ?', code, Date.now() - 14 * DAY); return u && user(u.user) }
-social.post('/invites', signedIn, c => atomic(() => {
+/** A demo guest is gone in a day, so nobody real should count on one. */
+const guest = (c: Context<Env>) => c.get('user').username.startsWith('demo:') ? c.json({ error: 'Leave the demo and make an account to add real friends.' }, 403) : null
+social.post('/invites', signedIn, c => guest(c) ?? atomic(() => {
   const me = c.get('user').id, now = Date.now(), was = one<{ code: string }>('SELECT code FROM invites WHERE user = ? AND created > ?', me, now - 7 * DAY)
   if (was) return c.json({ code: was.code })
   run('DELETE FROM invites WHERE created < ?', now - 14 * DAY)
@@ -163,6 +166,7 @@ social.post('/invites', signedIn, c => atomic(() => {
 const stale = (c: Context) => c.json({ error: "This link doesn't work anymore. Ask your friend for a new one." }, 404)
 social.get('/invites/:code', c => { const u = invite(c.req.param('code')); return u ? c.json({ name: u.name }) : stale(c) }) // open, so a new person sees who asked them before signing up
 social.post('/friends', signedIn, async c => {
+  const no = guest(c); if (no) return no
   const me = c.get('user').id, code = text((await body(c)).code)
   return atomic(() => {
   const u = invite(code)
