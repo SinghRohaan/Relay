@@ -22,7 +22,7 @@ Relay is about friends, so the demo comes with two.
 
 1. Open [relay-gym.vercel.app](https://relay-gym.vercel.app) and press **Try the demo**. Allow the microphone if you want to talk. Tapping works too.
 2. Relay rings. Say you're going, pick a time, and ask your friends.
-3. Arjun's app rings. He's stuck at work and says so in Hindi.
+3. Arjun's app rings. First he says "haan haan, dekhte hain". Prism scores that live, you see how likely it is to be a dodge, and Relay asks again. This time he's stuck at work, and says so in Hindi.
 4. Relay calls you back with what he said, in English, and the time he can make. Say yes and it's a deal.
 5. Open a workout and say a set: "bench press saath kilo, aath, aath, saat".
 

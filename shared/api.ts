@@ -22,7 +22,9 @@ export type Nudge = { id: string; from: string; fromId: string; text: string; at
 /** asking: not reached yet. ringing: their app is ringing. talking: on the call. */
 export type Answer = 'asking' | 'ringing' | 'talking' | 'yes' | 'counter' | 'out' | 'noanswer'
 /** `note` is a message they left for the host, in the host's language, with their own words in `said` when it was translated. Only the host gets it. */
-export type Person = { id: string; name: string; answer: Answer; time: string | null; note?: { text: string; said: string | null } }
+export type Person = { id: string; name: string; answer: Answer; time: string | null; note?: { text: string; said: string | null }; dodge?: Dodge }
+/** Demo only: a half-hearted yes from a made-up friend, and how likely Sarvam Prism found it to be a dodge, in percent. */
+export type Dodge = { said: string; score: number }
 /** One attempt to train together today. Server rules decide its fate; the language model never does. */
 export type Meet = { id: string; host: string; hostName: string; title: string; day: string; time: string; status: 'open' | 'deal' | 'alone' | 'off'; people: Person[]; short?: boolean; at: number; closed?: boolean /** Too late to join, or the host chose to go alone. */; ask?: string | null /** The time a friend suggested, while the host decides. */ }
 /** in: going today. no: said not today, being offered 30 minutes. out: really not today, so Relay stays quiet until tomorrow. */
@@ -33,7 +35,7 @@ export type Ring = { kind: 'checkin' | 'invite' | 'counter'; meet: string | null
 export type State = {
   me: { id: string; username: string; name: string; profile: Profile | null; look: Look | null; settings: Settings }
   day: string; now: number; today: Today; friends: Friend[]; feed: Workout[]; mine: Workout[]; nudges: Nudge[]
-  demo: boolean /** A guest trying Relay with two made-up friends. */
+  demo: boolean /** A guest trying Relay with two made-up friends. */; tz: string | null /** Set when a late demo runs on an early evening clock. */
   meet: Meet | null; ring: Ring | null; voice: boolean; devices: { id: string; label: string; seen: number }[]
 }
 /** What the desktop widget gets. No body numbers. */

@@ -52,7 +52,7 @@ export function stateFor(me: UserRow, now = Date.now()): State {
     feed: open(all<Row>('SELECT * FROM workouts WHERE shared = 1 AND day >= ? AND user IN (SELECT ? UNION SELECT b FROM friends WHERE a = ?) ORDER BY at DESC LIMIT ?', from, me.id, me.id, MAX.feed)),
     mine: open(all<Row>('SELECT * FROM workouts WHERE user = ? ORDER BY day DESC, at DESC LIMIT ?', me.id, MAX.mine)),
     nudges: nudgesFor(me, now), meet: todaysMeet(me.id, day), ring: ringFor(me.id), voice: !!process.env.SARVAM_API_KEY,
-    demo: me.username.startsWith('demo:'),
+    demo: me.username.startsWith('demo:'), tz: me.username.startsWith('demo:') && me.tz.startsWith('Etc/GMT') ? me.tz : null,
     devices: all<{ id: string; label: string; seen: number }>("SELECT id, label, seen FROM sessions WHERE user = ? AND kind = 'device' ORDER BY created", me.id).map(d => ({ ...d, seen: minute(d.seen) })),
   }
 }
@@ -110,7 +110,7 @@ const gone = (c: Context) => c.json({ error: "That isn't here anymore." }, 404)
 
 export const social = new Hono<Env>()
 social.get('/state', signedIn, etag(), c => {
-  const me = c.get('user'), tz = zone(c.req.header('x-tz')); if (tz && tz !== me.tz) { run('UPDATE users SET tz = ? WHERE id = ?', tz, me.id); me.tz = tz } // days follow the person when they travel
+  const me = c.get('user'), tz = zone(c.req.header('x-tz')); if (tz && tz !== me.tz && !me.username.startsWith('demo:')) { run('UPDATE users SET tz = ? WHERE id = ?', tz, me.id); me.tz = tz } // days follow the person when they travel
   c.header('Cache-Control', 'private, no-cache'); return c.json(stateFor(me))
 })
 

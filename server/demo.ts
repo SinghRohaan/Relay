@@ -7,13 +7,13 @@ import { Hono } from 'hono'
 import type { Profile, Workout } from '../shared/api.ts'
 import { weekday } from '../shared/plan.ts'
 import { cookie, session, signedIn, zone, type Env } from './auth.ts'
-import { allowed, spend, toMove } from './calls.ts'
+import { allowed, DODGING, spend, toMove } from './calls.ts'
 import { all, atomic, dayIn, hold, id, letGo, one, run, setToday, user, type UserRow } from './db.ts'
 import { from, tooMany } from './limits.ts'
 import { change, load, reply, type Now, type Seat } from './meets.ts'
-import { translate } from './sarvam.ts'
+import { translate, weigh } from './sarvam.ts'
 import { befriend } from './social.ts'
-import { hhmm, mins } from './times.ts'
+import { clock, hhmm, mins, nowIn } from './times.ts'
 
 const DAY = 86400000, MINUTE = 60000
 /** Nobody can sign up with a colon in their name, so these are only ever ours. The guest is demo:x and the friends are demo:x:arjun and demo:x:meera. */
@@ -31,7 +31,15 @@ export function hindi(t: string) {
   if (m === 30) return h % 12 === 1 ? 'डेढ़ बजे' : h % 12 === 2 ? 'ढाई बजे' : `साढ़े ${word}`
   return `${h % 12 || 12}:${t.slice(3)} बजे`
 }
-/** What Arjun says. The first time he needs half an hour more, if there is that much left of the day. After that he's in. */
+/** A polite no. Prism scores it live each time, so the number a guest sees is never written here. */
+const DODGE = 'हाँ हाँ, देखते हैं'
+/** From 8:30 pm to 1 am there is too little of the day left to plan anything, so a demo runs where it's early evening. The app says so. */
+export function evening(tz: string, at: number) {
+  const m = nowIn(tz, at); if (m >= 60 && m < 20 * 60 + 30) return tz
+  for (let n = 12; n >= -14; n--) { const z = 'Etc/GMT' + (n > 0 ? '+' + n : n || ''), t = nowIn(z, at); if (t >= 16 * 60 + 30 && t < 17 * 60 + 30) return z }
+  return tz
+}
+/** What Arjun says once he is asked again. The first time he needs half an hour more, if there is that much left of the day. After that he's in. */
 export function arjun(p: Pick<Seat, 'asked' | 'counters'>, time: string, now: Now): { text: string; time: string | null } {
   const later = mins(time) + 30, t = p.asked.length < 2 && !p.counters && later < 1440 ? hhmm(later) : null
   const text = t ? `ऑफिस में फँसा हूँ, ${hindi(t)} तक पहुँच जाऊँगा` : 'हाँ, आ रहा हूँ', mv = toMove(text, null, time, now)
@@ -40,7 +48,7 @@ export function arjun(p: Pick<Seat, 'asked' | 'counters'>, time: string, now: No
 
 export const demo = new Hono<Env>()
 demo.post('/demo', async c => {
-  const b = await c.req.json().catch(() => null) as { tz?: unknown } | null, tz = zone(b?.tz) ?? 'Asia/Kolkata', now = Date.now(), today = dayIn(tz, now), wd = weekday(today)
+  const b = await c.req.json().catch(() => null) as { tz?: unknown } | null, now = Date.now(), tz = evening(zone(b?.tz) ?? 'Asia/Kolkata', now), today = dayIn(tz, now), wd = weekday(today)
   // An office full of people shares one address, so this is roomier than signing up
   if (tooMany('demo:' + from(c), Number(process.env.DEMOS ?? 40))) return c.json({ error: 'Too many demos from here. Wait 10 minutes, or make an account.' }, 429)
   const profile: Profile = { goal: 'stronger', age: 27, sex: null, heightCm: 172, weightKg: 68, targetKg: null, experience: 'some', kit: 'gym', hurts: [], days: [wd, (wd + 2) % 7, (wd + 4) % 7].sort(), time: '19:00', lang: 'en-IN', units: 'metric' }
@@ -61,18 +69,22 @@ demo.post('/demo', async c => {
   cookie(c, token); return c.json({ ok: true })
 })
 
-const SOON = { asking: 1500, ringing: 3000, talking: 3500 }
+const SOON = { asking: 1500, ringing: 3000, talking: 3500 }, READ = 5000 // time to read what Prism made of his first answer
 demo.post('/demo/friend', signedIn, async c => {
   const me = c.get('user'), at = Date.now(); if (!isGuest(me)) return c.json({ error: 'Not found.' }, 404)
   const row = one<{ id: string }>('SELECT id FROM meets WHERE host = ? AND day = ? ORDER BY at DESC LIMIT 1', me.id, dayIn(me.tz, at)), m = row && load(row.id, at)
   const p = m && !m.closed && m.status !== 'off' ? m.people.find(x => (x.answer === 'asking' || x.answer === 'ringing' || x.answer === 'talking') && isMade(user(x.id))) : undefined
   if (!m || !p) return c.json({ waiting: false })
   const stage = p.answer as keyof typeof SOON, mine = (x: { people: Seat[] }) => x.people.find(y => y.id === p.id && y.answer === stage)
-  if (at - (p.rung ?? p.since) < SOON[stage]) return c.json({ waiting: true })
+  if (at - (p.rung ?? p.since) < (stage === 'talking' && p.dodge && !p.note ? READ : SOON[stage])) return c.json({ waiting: true })
   if (stage !== 'talking') { change(m.id, x => { const s = mine(x); if (!s) return 'moved on'; s.answer = stage === 'asking' ? 'ringing' : 'talking'; s.rung = at; return null }, at); return c.json({ waiting: true }) }
   const held = hold('demo:' + m.id, 30_000); if (!held) return c.json({ waiting: true })
   try {
     const says = isArjun(user(p.id)) ? arjun(p, m.time, { at, min: 0 }) : null, voice = !!says?.time && allowed(me.id, false).voice; if (voice) spend(me.id, 'demo:' + m.id)
+    if (voice && !p.dodge) { // first he dodges. If Prism can't be reached, this step is left out
+      const score = await weigh(DODGE, `${me.name} is training at ${clock(m.time)}. Are you coming?`).then(w => w.dodging, () => 0)
+      if (score >= DODGING) { change(m.id, x => { const s = mine(x); if (!s) return 'moved on'; s.dodge = { said: DODGE, score: Math.round(score * 100) }; s.rung = Date.now(); return null }, at); return c.json({ waiting: true }) }
+    }
     const text = says?.time ? voice ? await translate(says.text, 'hi-IN', (JSON.parse(me.profile ?? '{}') as Partial<Profile>).lang ?? 'en-IN').catch(() => says.text) : says.text : ''
     change(m.id, (x, now) => {
       const s = mine(x); if (!s || x.time !== m.time) return 'moved on'

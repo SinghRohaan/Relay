@@ -5,7 +5,7 @@
 // PUT  /today  { said: 'in' | 'no' | 'out' | null, short }   today's answer. 'out' also tells the people you had a plan with
 // The first two answer with the Meet. `ask` on it is the time waiting for the host's okay.
 import { Hono, type Context } from 'hono'
-import type { Answer, Meet, Ring, Today } from '../shared/api.ts'
+import type { Answer, Dodge, Meet, Ring, Today } from '../shared/api.ts'
 import { signedIn, type Env } from './auth.ts'
 import { mountCalls } from './calls.ts'
 import { all, atomic, dayIn, id, one, rewrite, run, setToday, todayOf, user, type UserRow } from './db.ts'
@@ -20,7 +20,7 @@ const HANG = 3 * 60_000 // a call that went quiet
 const LATE = 60 // how many minutes after the others someone may still join
 
 /** `ok` is every time they agreed to, `asked` every time put to them, `since` when they were last asked and `rung` when their app started ringing. */
-export type Seat = { id: string; answer: Answer; time: string | null; ok: string[]; asked: string[]; counters: number; since: number; rung: number | null; note?: { text: string; said: string | null } /** Left on the call, for the host only. */ }
+export type Seat = { id: string; answer: Answer; time: string | null; ok: string[]; asked: string[]; counters: number; since: number; rung: number | null; note?: { text: string; said: string | null } /** Left on the call, for the host only. */; dodge?: Dodge /** Only ever set for the demo's made-up friend. */ }
 type Bell = { rung: number | null; done: boolean }
 export type Plan = {
   id: string; host: string; day: string; at: number; title: string; from: string; to: string; time: string; status: Meet['status']; short?: boolean; people: Seat[]
@@ -154,7 +154,7 @@ const mineOn = (uid: string, day: string, at?: number) => all<Row>("SELECT * FRO
   .flatMap(r => open(r, at) ?? []).filter(m => m.host === uid || areFriends(m.host, uid))
 /** What one person may see of a plan. Messages are for the host, so nobody else gets them. */
 export function view(m: Plan, uid?: string): Meet {
-  const people = m.people.flatMap(p => { const u = user(p.id); return u ? [{ id: p.id, name: u.name, answer: p.answer, time: p.time, ...(p.note && uid === m.host ? { note: p.note } : {}) }] : [] })
+  const people = m.people.flatMap(p => { const u = user(p.id); return u ? [{ id: p.id, name: u.name, answer: p.answer, time: p.time, ...(p.note && uid === m.host ? { note: p.note } : {}), ...(p.dodge && uid === m.host ? { dodge: p.dodge } : {}) }] : [] })
   return { id: m.id, host: m.host, hostName: user(m.host)?.name ?? '', title: m.title, day: m.day, time: m.time, status: m.status, people, short: m.short, at: m.at, closed: m.closed, ask: m.ask?.time ?? null }
 }
 /** Starts a plan for today. Returns a sentence when it can't. */
@@ -225,13 +225,13 @@ export function ringFor(uid: string, at = Date.now()): Ring | null {
   }
   return set.push === 'call' ? checkin(me, day, at) : null
 }
-/** Relay's own call: once a day, in waking hours, when a friend trained and you haven't trained, answered or planned anything. */
+/** Relay's own call: once a day, in waking hours (a demo rings at any hour, because someone just asked for it), when a friend trained and you haven't trained, answered or planned anything. */
 function checkin(me: UserRow, day: string, at: number): Ring | null {
   const now = nowIn(me.tz, at), ring = (who: string, t: number): Ring => ({ kind: 'checkin', meet: null, from: 'Relay', line: `${who} already trained today. Are you going?`, at: t })
   const rung = () => all<{ id: string; at: number; json: string }>("SELECT id, at, json FROM calls WHERE user = ? AND at > ? AND json LIKE '%\"kind\":\"checkin\"%' ORDER BY at DESC", me.id, at - 2 * 86400000).filter(c => dayIn(me.tz, c.at) === day)
   const same = (had: ReturnType<typeof rung>) => { const c = JSON.parse(had[0].json) as Checkin & { who?: string }; return c.state === 'ringing' && at - had[0].at < RING ? ring(user(c.who ?? '')?.name ?? 'A friend', had[0].at) : null }
   const had = rung(); if (had.length) return same(had)
-  if (now < 7 * 60 || now > 21 * 60 + 30 || todayOf(me, at).said || one('SELECT 1 FROM workouts WHERE user = ? AND day = ?', me.id, day)) return null
+  if (((now < 7 * 60 || now > 21 * 60 + 30) && !me.username.startsWith('demo:')) || todayOf(me, at).said || one('SELECT 1 FROM workouts WHERE user = ? AND day = ?', me.id, day)) return null
   const done = all<{ user: string; at: number }>('SELECT user, MAX(at) at FROM workouts WHERE shared = 1 AND at > ? AND at <= ? AND user IN (SELECT value FROM json_each(?)) GROUP BY user ORDER BY at DESC', at - 86400000, at - REACH, JSON.stringify(friendIds(me.id)))
     .find(w => { const u = user(w.user); return u && dayIn(me.tz, w.at) === day && settingsOf(u).tellFriends })
   if (!done) return null
