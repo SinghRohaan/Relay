@@ -8,6 +8,10 @@ Relay is a social fitness app with a voice. It calls you in the app, in your lan
 
 I'm building it for the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon), in the Hit the Gym track, and publishing it here one working piece at a time.
 
+[![Relay, the two-minute film: a friend says "haan haan, dekhte hain" and Relay reads it as an 89% likely dodge](docs/launch.jpg)](https://cdn.jsdelivr.net/gh/SinghRohaan/Relay@main/docs/launch.mp4)
+
+**[Watch the film, two minutes with sound](https://cdn.jsdelivr.net/gh/SinghRohaan/Relay@main/docs/launch.mp4).** The calls, the paper plan and the spoken sets are recordings of this app with the real Sarvam models, with the waiting time cut out. The desktop scene is redrawn with the app's own pixel person. Every voice is Bulbul.
+
 ![A frame from a real call: Arjun left a message in Hindi, Rohaan hears it in English, and the panel between them shows what each Sarvam model did](docs/calls.png)
 
 **[Watch a real call, 86 seconds](https://cdn.jsdelivr.net/gh/SinghRohaan/Relay@main/docs/demo.mp4).** It is this app with the real Sarvam models, in one take and not sped up. The two callers are Bulbul voices.
