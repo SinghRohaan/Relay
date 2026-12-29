@@ -4,13 +4,27 @@
 
 Relay is a social fitness app with a voice. It calls you in the app, in your language, and asks if you're training today. Then it calls your friends, passes on the times they can make, and settles on one that works. At the gym you say your sets instead of typing them, and when you finish, your friends hear that it's their turn.
 
-**[Open Relay: relay-gym.vercel.app](https://relay-gym.vercel.app)**. You see your first workout before it asks you to make an account.
+**[Open Relay: relay-gym.vercel.app](https://relay-gym.vercel.app)** and press **Try the demo**. No account needed. Relay calls you in seconds.
 
 I'm building it for the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon), in the Hit the Gym track, and publishing it here one working piece at a time.
 
 ![A frame from a real call: Arjun left a message in Hindi, Rohaan hears it in English, and the panel between them shows what each Sarvam model did](docs/calls.png)
 
 **[Watch a real call, 86 seconds](https://cdn.jsdelivr.net/gh/SinghRohaan/Relay@main/docs/demo.mp4).** It is this app with the real Sarvam models, in one take and not sped up. The two callers are Bulbul voices.
+
+## Try it alone in two minutes
+
+Relay is about friends, so the demo comes with two.
+
+1. Open [relay-gym.vercel.app](https://relay-gym.vercel.app) and press **Try the demo**. Allow the microphone if you want to talk. Tapping works too.
+2. Relay rings. Say you're going, pick a time, and ask your friends.
+3. Arjun's app rings. He's stuck at work and says so in Hindi.
+4. Relay calls you back with what he said, in English, and the time he can make. Say yes and it's a deal.
+5. Open a workout and say a set: "bench press saath kilo, aath, aath, saat".
+
+Arjun and Meera are made up and their replies are written in advance, in [`server/demo.ts`](server/demo.ts). What you say goes through the same Sarvam models as any other call, and Arjun's Hindi is translated by Mayura while you wait. Leaving the demo deletes it.
+
+Between 7 am and 9:30 pm Relay rings by itself. At other hours, press **Call me**.
 
 ## What works today
 
@@ -90,7 +104,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5178, answer the questions and make an account. To try a call on your own, open a second browser or a private window, make another account there, and send yourself the friend link. Without a key, calls work by tapping and typing.
+Open http://localhost:5178 and press **Try the demo**, or answer the questions and make an account. To try a call between two real accounts, open a second browser or a private window, make another account there, and send yourself the friend link. Without a key, calls work by tapping and typing.
 
 To give Relay its voice, get a key from the [Sarvam dashboard](https://indus.sarvam.ai/key-management) and add it:
 
@@ -147,7 +161,7 @@ When Prism thinks a yes is a dodge, Relay asks once more. If the second answer i
 - [x] **26 Dec:** sign up, friends, and the calls
 - [x] **27 Dec:** workouts you can log by voice or from a photo of your gym plan, a feed, and nudges when a friend trained
 - [x] **28 Dec:** your pixel person on your desktop, and your first workout before you sign up
-- [ ] **29 Dec:** polish and the full demo
+- [x] **29 Dec:** a demo you can try alone, with two made-up friends
 
 ## Where things are
 
@@ -159,6 +173,7 @@ When Prism thinks a yes is a dodge, Relay asks once more. If the second answer i
 | `server/social.ts` | Workouts, likes, comments, and who gets told to train |
 | `server/calls.ts` | What Relay says next in a call |
 | `server/meets.ts` | A plan between friends: who was asked, who can make it, who rings when |
+| `server/demo.ts` | The one-tap demo and its two made-up friends |
 | `server/lines.ts` | Relay's lines in ten languages |
 | `server/times.ts` | Spoken times in ten languages |
 | `server/db.ts`, `server/remote.ts` | The database: a file on your computer, or Turso online |
@@ -177,6 +192,7 @@ When Prism thinks a yes is a dodge, Relay asks once more. If the second answer i
 - Workouts you post are for your friends. Save one privately and only you see it.
 - If you leave a message for a friend, it's saved with that day's plan and only the friend who asked you sees it.
 - A connected laptop gets your name, pixel person, settings, plan for today and whether you trained or said not today. It also gets your friends' names, whether they trained, and their nudges and invitations. It never gets your weight, BMI or what hurts. Its key is stored encrypted on the laptop, and you can remove a laptop in the You tab.
+- A demo is deleted when you leave it. If you just close the page, it goes the next time someone starts a demo after a day has passed.
 - What you answer before making an account stays in that browser tab until you make one.
 - Everything else is in one database: a file in `data/` on the computer that runs Relay, or Turso for the live app. Deleting your account removes your part of it.
 - Relay is an AI, and it tells the friends it calls. If you say you have chest pain, it stops and tells you to call 112.
